@@ -34,7 +34,7 @@ def main(cfg):
     for t in range(int(a.max_s * 10)):
         true, _ = T.poses()
         if a.vision:
-            T.sim.render(); T.s.update(0.0); pose = eyes.look(T.images(), rod); seen.append(pose.astype(np.float32)); d = np.linalg.norm(pose[..., :2] - true[..., :2], axis=-1); eye_err.append(d)
+            T.sim.render(); T.s.update(0.0); pose = eyes.look(T.images(), rod); seen.append(pose.astype(np.float32)); eye_err.append(np.array([[min(np.hypot(*(pose[e, i, :2] - true[e, j, :2])) for j in range(n) if chars[j] == chars[i]) for i in range(n)] for e in range(E)]))
         else: pose = true
         new = np.stack([rod[e] if (abs(pose[e]) > 5).any() else S[e].step(pose[e], rod[e]) for e in range(E)])      # wait at home until every block has been seen once
         for e in range(E):

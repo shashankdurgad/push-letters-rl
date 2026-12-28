@@ -168,6 +168,8 @@ class Speller:
             u, s = pose[i, 0], pose[i, :2] if spare else self.slots[self.slot_of[i]]
             hand = not spare and s[0] * sg < -0.05                        # belongs to the other side: push to the middle, hand over
             if u * sg < (-0.02 if hand or spare else -0.14): continue     # the other arm's side
+            mine, his = spare_reach(pose[i, :2], a), spare_reach(pose[i, :2], 1 - a)
+            if mine < 0.045 and his > mine: continue                      # only the other arm can get behind it
             row, inner = -s[1] / G.ROW_PITCH, abs(s[0])
             score = (0 if hand else 0.25) + 0.9 * row + 0.5 * inner + 0.3 * np.linalg.norm(pose[i, :2] - s) + 0.35 * self.fails[i]
             other = self.job[1 - a]
@@ -291,7 +293,10 @@ class Speller:
             for k in range(self.n):                                       # about to push a block, or the one it leans on, out of reach
                 if k != i and rect_dist(r[:2], real[k, :2], real[k, 2]) > 0.012 and touch[k] > 0.040: continue
                 p, a_ = real[k, :2], j["arm"]
-                if (spare_reach(p, a_) < 0.05 and step @ (p - BASES[a_]) > 0) or any((p[x] > FENCE[1, x] and step[x] > 0) or (p[x] < FENCE[0, x] and step[x] < 0) for x in (0, 1)): d[:2] = 0; d[2] = VZ
+                out = [np.eye(2)[x] * (1 if p[x] > 0 else -1) for x in (0, 1) if not FENCE[0, x] < p[x] < FENCE[1, x]]
+                if spare_reach(p, a_) < 0.05: out.append((p - BASES[a_]) / np.linalg.norm(p - BASES[a_]))
+                for o in out: d[:2] -= max(d[:2] @ o, 0) * o              # sideways and inwards are still fine
+            if np.linalg.norm(d[:2]) < 0.25 * np.linalg.norm(step): d[:2] = 0; d[2] = VZ
         j["last"] = a.clone()
         n = r + d; lo, hi = (-U_LIM, INNER) if j["arm"] == 0 else (-INNER, U_LIM)
         q = np.array([np.clip(n[0], lo, hi), np.clip(n[1], V_LO, V_HI)]) - BASES[j["arm"]]
