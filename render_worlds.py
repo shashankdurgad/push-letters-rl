@@ -60,10 +60,13 @@ def view(u):                                                                  # 
 pose(0); view(0)
 for _ in range(40): app.update()
 rep.orchestrator.step(delta_time=0.0, rt_subframes=1)                        # starts the capture pipeline; after this every app.update() delivers a frame
+def show(i):                                                                  # frame -1 is a test picture with every tile green, to measure the renderer's delay
+    pose(max(i, 0) / a.fps * a.speed * 10)
+    if i < 0: glows.set(at(-.01))
 todo = [0, M // 2, M - 1] if a.stills else list(range(M)); done = 0
 def save(i, im):
     global done
     Image.fromarray(im).save(f"{a.out}/frames/{'s' if a.stills else ''}{i:05d}.png"); done += 1
     if done % 30 == 0: print(f"RENDER {done}/{len(todo)} {(time.time()-t0)/done:.2f} s/frame", flush=True)
-film(app, lambda: np.array(rgb.get_data(), copy=True)[..., :3], todo, lambda i: pose(i / a.fps * a.speed * 10), lambda i: view(i / (M - 1)), save, M - 1)
+film(app, lambda: np.array(rgb.get_data(), copy=True)[..., :3], todo, show, lambda i: view(i / (M - 1) if i >= 0 else 1), save, -1)
 print("RENDER done", flush=True); app.close()
