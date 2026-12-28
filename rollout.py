@@ -22,6 +22,6 @@ with torch.inference_mode():
 L = env.lid
 print(json.dumps(dict(n=N, level=a.level, placed=round(res["good"].mean().item(), 4), clean=round(res["clean"].mean().item(), 4),
       per_clean={c: round(res["clean"][L == j].mean().item(), 3) for j, c in enumerate(G.LETTERS)}, sec_median=res["steps"][res["good"] > 0].median().item() / 10,
-      fail_moved=round((res["moved"] > .05).float().mean().item(), 4), fail_timeout=round((res["steps"] >= env.max_episode_length).float().mean().item(), 4))))
+      fail_moved=round((res["moved"] > .03).float().mean().item(), 4), fail_timeout=round((res["steps"] >= env.max_episode_length).float().mean().item(), 4))))
 if a.out:
     np.savez(a.out, tr=np.stack(tr), lid=L[:a.traces].cpu().numpy(), goal=env.goal_yaw[:a.traces].cpu().numpy())

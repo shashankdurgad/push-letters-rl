@@ -41,7 +41,7 @@ def obstacle_dist(p, O, Oy):
     return box_closest(p[:, None], O, HALF.to(p.device), Oy).norm(dim=-1).min(1).values
 
 
-def build_obs(L, Ly, goal_yaw, boxes, onehot, P, Pz, O, Oy, present, ob0, last_a, tfrac):
+def build_obs(L, Ly, goal_yaw, boxes, shape, P, Pz, O, Oy, present, ob0, last_a, tfrac):
     # A letter that reads the same upside down is described as if it were the right way up, so there is only one case to learn.
     Ly, goal_yaw = wrap(Ly - goal_yaw), torch.zeros_like(goal_yaw)
     N = len(L)
@@ -55,7 +55,7 @@ def build_obs(L, Ly, goal_yaw, boxes, onehot, P, Pz, O, Oy, present, ob0, last_a
         L / 0.1, torch.sin(err)[:, None], torch.cos(err)[:, None], err[:, None] * 3, (L / 0.01).clamp(-3, 3),
         rel / 0.1, rot(rel, -Ly) / 0.05, ((Pz - Z_DOWN) / (Z_UP - Z_DOWN))[:, None], (Pz > 0.045).float()[:, None],
         near / 0.05, (near.norm(dim=-1) / 0.05)[:, None],
-        ((kpw - P[:, None]) / 0.1).reshape(N, -1), ((kpg - kpw) / 0.05).reshape(N, -1), onehot,
+        ((kpw - P[:, None]) / 0.1).reshape(N, -1), ((kpg - kpw) / 0.05).reshape(N, -1), shape,
         ((O - P[:, None]).clamp(-.4, .4) / 0.1 * m).reshape(N, -1), ((O - L[:, None]).clamp(-.4, .4) / 0.1 * m).reshape(N, -1),
         torch.sin(2 * Oy) * present, torch.cos(2 * Oy) * present, present, ((O - ob0) / 0.02 * m).reshape(N, -1),
         last_a, tfrac[:, None]], -1)

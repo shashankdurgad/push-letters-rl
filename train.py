@@ -25,7 +25,7 @@ def hook(*ar, **kw):
         s = env.pop_stats(); n = np.maximum(s["n"], 1); ok, cl = s["ok"] / n, s["clean"] / n
         tot = s["clean"].sum() / max(s["n"].sum(), 1)
         rec = dict(it=it, t=round(time.time() - t0), level=round(env.level, 3), ok=round(float(s["ok"].sum() / max(s["n"].sum(), 1)), 3), clean=round(float(tot), 3),
-                   worst=G.LETTERS[int(cl.argmin())] + f":{cl.min():.2f}", per={c: round(float(x), 2) for c, x in zip(G.LETTERS, cl)},
+                   worst=G.LETTERS[int(cl.argmin())] + f":{cl.min():.2f}", per="".join(f"{c}{int(100*x)} " for c, x in zip(G.LETTERS, cl)),
                    std=round(float(kw["action_std"].mean()), 3), lr=round(kw["learning_rate"], 6), sps=int(24 * a.envs / (kw["collect_time"] + kw["learn_time"])))
         print(json.dumps(rec), flush=True); open(os.path.join(log, "progress.jsonl"), "a").write(json.dumps(rec) + "\n")
         if not env.fixed_level and tot > 0.70:

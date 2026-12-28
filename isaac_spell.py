@@ -8,7 +8,7 @@ import numpy as np, torch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from isaaclab.app import add_launcher_args, launch_simulation
 p = argparse.ArgumentParser(); p.add_argument("--ckpt", required=True); p.add_argument("--num_envs", type=int, default=4); p.add_argument("--max_s", type=float, default=500)
-p.add_argument("--seed", type=int, default=0); p.add_argument("--out", default="runs/spell"); p.add_argument("--photo", action="store_true"); add_launcher_args(p); a = p.parse_args()
+p.add_argument("--seed", type=int, default=0); p.add_argument("--text", default="HAPPY HOLIDAYS"); p.add_argument("--spare", default="", help="extra blocks on the table that the phrase does not need"); p.add_argument("--out", default="runs/spell"); p.add_argument("--photo", action="store_true"); add_launcher_args(p); a = p.parse_args()
 a.ckpt, a.out = os.path.abspath(os.path.join(os.path.dirname(__file__), a.ckpt)), os.path.abspath(os.path.join(os.path.dirname(__file__), a.out))
 a.enable_cameras = a.photo
 import isaaclab.sim as sim_utils
@@ -19,10 +19,11 @@ from isaaclab.utils.math import matrix_from_quat
 import glyphs as G
 from core import PH, Z_UP, make_actor
 from robots import UR5E_CFG
-from speller import HOME, Speller, jumble
+from speller import HOME, Speller, jumble, layout, plan_lines
+TABLE = a.text.upper().replace(" ", "") + a.spare.upper(); LINES = plan_lines(a.text, TABLE)          # fails early, with a reason, if it cannot be spelled
 
 ROD, X0, BASE_Y, HZ, SUBS = 0.24, 0.42, 0.32, 120, 12
-COL = {c: rgb for c, rgb in zip(G.LETTERS, [(.80, .08, .10), (.05, .42, .20), (.93, .70, .12), (.80, .08, .10), (.93, .70, .12), (.05, .42, .20), (.93, .92, .88), (.80, .08, .10), (.05, .42, .20)])}
+COL = {c: [(.80, .08, .10), (.05, .42, .20), (.93, .70, .12), (.93, .92, .88)][k % 4] for k, c in enumerate(G.LETTERS)}
 
 
 def letter_usd(ch):
@@ -57,8 +58,7 @@ def arm(k):
 
 
 def main(cfg):
-    from speller import layout
-    chars, slots = layout(("HAPPY", "HOLIDAYS")); n, E, D = len(chars), a.num_envs, a.device
+    chars, slots = TABLE, layout(LINES)[1]; n, E, D = len(chars), a.num_envs, a.device
     c = SceneCfg(num_envs=E, env_spacing=4.0, replicate_physics=True); usd = {ch: letter_usd(ch) for ch in set(chars)}
     for k in (0, 1):
         setattr(c, f"arm{k}", arm(k))
@@ -73,7 +73,7 @@ def main(cfg):
     sim = sim_utils.SimulationContext(cfg); s = instantiate(c); sim.reset(); s.reset(); dt = 1 / HZ
     arms = [s["arm0"], s["arm1"]]; org = s.env_origins; b = arms[0].body_names.index("wrist_3_link"); jb = b - 1 if arms[0].is_fixed_base else b
     actor = make_actor(torch.load(a.ckpt, map_location="cpu", weights_only=True)["actor_state_dict"]["mlp.0.weight"].shape[1], "cpu", a.ckpt)
-    S = [Speller(actor, seed=a.seed + e) for e in range(E)]
+    S = [Speller(actor, LINES, a.seed + e, table=TABLE) for e in range(E)]
     P = np.stack([jumble(n, slots, np.random.default_rng(a.seed + e)) for e in range(E)])
     zero6 = torch.zeros(E, 6, device=D)
     for i in range(n):                                                       # reader frame (u,v,yaw) -> world
@@ -83,7 +83,7 @@ def main(cfg):
         q[:, qi] = torch.cos(yw / 2); q[:, 2 if qi == 3 else 3] = torch.sin(yw / 2); ps[:, 3:7] = q
         L.write_root_pose_to_sim_index(root_pose=ps); L.write_root_velocity_to_sim_index(root_velocity=zero6)
     Rt = torch.tensor([[0., -1, 0], [-1, 0, 0], [0, 0, -1]], device=D)
-    q0 = torch.tensor([[-.3, -1.7, 2.0, -1.87, -1.57, 0.], [.3, -1.7, 2.0, -1.87, -1.57, 0.]], device=D)
+    q0 = torch.tensor([[-.3, -1.7, 2.0, -1.87, -1.57, 0.], [math.pi + .3, -1.44, -2.0, 1.87, 1.57, 0.]], device=D)      # mirror-image poses: both elbows lean outward
     qd = [q0[k].expand(E, 6).clone() for k in (0, 1)]
     def ik(k, q, tip, solve=False):
         """one damped least squares step from the arm's measured pose to the wanted rod-tip centre"""
@@ -95,7 +95,7 @@ def main(cfg):
     world = lambda r: torch.tensor(np.stack([X0 - r[..., 1], r[..., 0], r[..., 2]], -1), dtype=torch.float, device=D)
     rod = np.repeat(np.c_[HOME, [Z_UP, Z_UP]][None], E, 0)
     for k in (0, 1):                                                         # settle both arms at home
-        for _ in range(150):
+        for _ in range(250):
             arms[k].write_joint_position_to_sim_index(position=qd[k]); arms[k].write_joint_velocity_to_sim_index(velocity=zero6); arms[k].set_joint_position_target_index(target=qd[k])
             s.write_data_to_sim(); sim.step(render=False); s.update(dt); dq, ep, ew = ik(k, qd[k], world(rod[:, k])); qd[k] = qd[k] + dq.clamp(-.1, .1)
         print(f"arm{k} home error {ep.max()*1000:.1f} mm {ew.max():.3f} rad", flush=True)
@@ -105,7 +105,7 @@ def main(cfg):
         R = matrix_from_quat(X[..., 3:7].reshape(-1, 4)).view(E, n, 3, 3); x = X[..., :3] - org[:, None]
         yaw = torch.atan2(R[..., 1, 0], R[..., 0, 0]) - math.pi / 2
         return torch.stack([x[..., 1], X0 - x[..., 0], (yaw + math.pi) % (2 * math.pi) - math.pi], -1).cpu().numpy(), X
-    fin, rec, track, t0 = np.full(E, -1), [], [], time.time()
+    jam = {}; fin, rec, track, t0 = np.full(E, -1), [], [], time.time()
     for t in range(int(a.max_s * 10)):
         pose, _ = poses(); new = np.stack([S[e].step(pose[e], rod[e]) for e in range(E)])
         for e in range(E):
@@ -117,13 +117,19 @@ def main(cfg):
                 arms[k].set_joint_position_target_index(target=q + dq); arms[k].set_joint_velocity_target_index(target=dq * HZ * .9)
             s.write_data_to_sim(); sim.step(render=False); s.update(dt)
             if j % 2 == 1:
-                rec.append(torch.cat([poses(True)[0].flatten(), arms[0].data.joint_pos.torch[0], arms[1].data.joint_pos.torch[0]]).clone())
+                rec.append(torch.cat([poses(True)] + [arms[k].data.body_link_pose_w.torch for k in (0, 1)], 1).clone())  # every env: the letters, then 7 links per arm
         track.append(float(ep.max())); rod = new
+        for k in (0, 1):
+            _, e_, w_ = ik(k, None, world(rod[:, k]))
+            for e in np.flatnonzero((e_ > .02).cpu().numpy()):
+                if (e, k) not in jam:
+                    q_ = arms[k].data.joint_pos.torch[e].cpu().numpy(); jam[(e, k)] = t
+                    print(f"JAM t={t/10} env{e} arm{k} err {1000*e_[e]:.0f}mm tilt {w_[e]:.2f} rod {np.round(rod[e], 3).tolist()} q {np.round(q_, 2).tolist()} other q {np.round(arms[1-k].data.joint_pos.torch[e].cpu().numpy(), 2).tolist()}", flush=True)
         if t % 100 == 99: print(f"t={t/10:.0f}s placed {[int(x.placed.sum()) for x in S]} rod error {1000*np.mean(track[-100:]):.1f} mm  {t/10/(time.time()-t0):.2f}x realtime", flush=True)
     R = [dict(env=e, spelled=bool(fin[e] >= 0), placed=int(S[e].placed.sum()), sim_s=float(fin[e] / 10), missing="".join(chars[i] for i in range(n) if not S[e].placed[i]), **S[e].stats) for e in range(E)]
     for r in R: print("RESULT", json.dumps(r))
-    print(f"SPELLED {sum(r['spelled'] for r in R)}/{E} mean placed {np.mean([r['placed'] for r in R]):.1f}/13", flush=True)
-    np.savez(a.out + ".npz", rec=torch.stack(rec).cpu().numpy(), chars=chars, fps=60, origin=org[0].cpu().numpy())
+    print(f"SPELLED {sum(r['spelled'] for r in R)}/{E} mean placed {np.mean([r['placed'] for r in R]):.1f}/{n}", flush=True)
+    np.savez(a.out + ".npz", rec=torch.stack(rec).cpu().numpy().astype(np.float32), chars=chars, text=a.text.upper(), slots=slots, fps=60, origin=org.cpu().numpy(), links=arms[0].body_names, fin=fin)
 
 
 cfg = sim_utils.SimulationCfg(dt=1 / HZ, device=a.device)

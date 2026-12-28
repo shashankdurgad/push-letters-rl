@@ -30,7 +30,7 @@ def _xml():
 
 
 class PushEnv:
-    def __init__(self, num_envs, device="cuda:0", seed=0, level=0.0, fixed_level=False, max_steps=200, letters=None):
+    def __init__(self, num_envs, device="cuda:0", seed=0, level=0.0, fixed_level=False, max_steps=200, letters=None, noise=1.0):
         self.num_envs, self.device, self.num_actions, self.max_episode_length = num_envs, device, 3, max_steps
         self.cfg = {"max_steps": max_steps}
         self.level, self.fixed_level = level, fixed_level
@@ -45,7 +45,7 @@ class PushEnv:
         B = np.stack([G.padded_boxes(c) for c in G.LETTERS]).astype(np.float32)
         self.boxes = torch.tensor(B, device=D)[self.lid]                       # N,6,5
         self.sym = torch.tensor([c in G.SYMMETRIC for c in G.LETTERS], device=D)[self.lid]
-        self.onehot = torch.nn.functional.one_hot(self.lid, len(G.LETTERS)).float()
+        self.shape = torch.tensor(G.SHAPES, device=D)[self.lid]
         # per-world letter shape
         def tile(name, dtype):
             a = np.repeat(getattr(self.m, name).numpy()[:1], N, 0).copy(); return a, dtype
@@ -86,7 +86,8 @@ class PushEnv:
         self.graph = cap.graph
         self.qpos, self.qvel = wp.to_torch(self.d.qpos), wp.to_torch(self.d.qvel)
         self.warm, self.moc, self.dT = wp.to_torch(self.d.qacc_warmstart), wp.to_torch(self.d.mocap_pos), wp.to_torch(self.delta)
-        self.kp = KP.to(D)
+        self.kp = KP.to(D); self.noise = noise
+        self.cmd = torch.zeros(N, 3, device=D); self.off = torch.zeros(N, 3, device=D); self.bias = torch.zeros(N, 3, device=D)
         self.episode_length_buf = torch.zeros(N, dtype=torch.long, device=D)
         self.goal_yaw = torch.zeros(N, device=D); self.last_a = torch.zeros(N, 3, device=D)
         self.ob0 = torch.zeros(N, NOBS, 2, device=D); self.present = torch.zeros(N, NOBS, device=D)
@@ -102,7 +103,7 @@ class PushEnv:
         q = self.qpos.view(self.num_envs, 1 + NOBS, 7)
         yaw = torch.atan2(2 * (q[..., 3] * q[..., 6] + q[..., 4] * q[..., 5]), 1 - 2 * (q[..., 5] ** 2 + q[..., 6] ** 2))
         self.L, self.Ly, self.O, self.Oy = q[:, 0, :2], yaw[:, 0], q[:, 1:, :2], yaw[:, 1:]
-        self.P, self.Pz = self.moc[:, 0, :2], self.moc[:, 0, 2]
+        self.P, self.Pz = self.cmd[:, :2], self.cmd[:, 2]                      # where the rod was told to be; an arm is never exactly there
         self.err_yaw = wrap(self.Ly - self.goal_yaw)
         self.kpw = rot(self.kp[None], self.Ly[:, None]) + self.L[:, None]
         self.kpg = rot(self.kp[None], self.goal_yaw[:, None])
@@ -157,6 +158,7 @@ class PushEnv:
         self.qpos[ids] = q.view(n, -1); self.qvel[ids] = 0; self.warm[ids] = 0
         r = 0.05 + 0.12 * U(n); t = U(n) * 2 * math.pi
         self.moc[ids, 0] = torch.stack([L[:, 0] + r * t.cos(), L[:, 1] + r * t.sin(), torch.full_like(r, Z_UP)], -1)
+        self.cmd[ids] = self.moc[ids, 0]; self.off[ids] = 0; self.bias[ids] = torch.randn(n, 3, device=D) * torch.tensor([.0008, .0008, .010], device=D)
         self.episode_length_buf[ids] = 0; self.last_a[ids] = 0
 
     def _potentials(self, init=None):
@@ -173,13 +175,17 @@ class PushEnv:
     # ---- api ---------------------------------------------------------------------------------------------
     def get_observations(self):
         self._state()
-        o = build_obs(self.L, self.Ly, self.goal_yaw, self.boxes, self.onehot, self.P, self.Pz, self.O, self.Oy, self.present, self.ob0,
+        n = lambda x, s: x + self.noise * (s * torch.randn_like(x))            # what a camera would report: slightly wrong, differently each time
+        O = n(self.O, 0.0006) + self.noise * self.bias[:, None, :2]
+        o = build_obs(n(self.L, 0.0006) + self.noise * self.bias[:, :2], n(self.Ly, 0.010) + self.noise * self.bias[:, 2], self.goal_yaw, self.boxes, self.shape, self.P, self.Pz, O, n(self.Oy, 0.010), self.present, self.ob0,
                       self.last_a, self.episode_length_buf / self.max_episode_length)
         return TensorDict({"policy": o}, batch_size=[self.num_envs])
 
     def step(self, a):
         a = a.clamp(-1, 1)
-        self.dT[:] = rod_target(a, self.P, self.Pz, self.L, self.Ly, self.boxes, self.O, self.Oy) / SUB
+        self.cmd = self.cmd + rod_target(a, self.P, self.Pz, self.L, self.Ly, self.boxes, self.O, self.Oy)
+        self.off = 0.8 * self.off + self.noise * 0.0009 * torch.randn_like(self.off)
+        self.dT[:] = (self.cmd + self.off - self.moc[:, 0]) / SUB
         wp.capture_launch(self.graph)
         self.last_a = a.clone(); self.episode_length_buf += 1
         self._state()
@@ -189,8 +195,8 @@ class PushEnv:
         moved = ((self.O - self.ob0).norm(dim=-1) * self.present).max(1).values
         good = (pos < 0.005) & (self.err_yaw.abs() < math.radians(4)) & (vel < 0.03)
         clean = good & (moved < 0.006)
-        bad = (pos > 0.42) | (self.qpos[:, 2] > 0.04) | ~torch.isfinite(self.qpos).all(1) | (moved > 0.05)
-        r = dphi + 8 * dreach - 60 * dobd - 0.03 - 0.01 * (a[:, :2] - 0).square().sum(-1) + good * (4 + 8 * clean.float()) - 4 * bad.float()
+        bad = (pos > 0.42) | (self.qpos[:, 2] > 0.04) | ~torch.isfinite(self.qpos).all(1) | (moved > 0.03)
+        r = dphi + 8 * dreach - 220 * dobd - 0.03 - 0.01 * (a[:, :2] - 0).square().sum(-1) + good * (3 + 9 * clean.float()) - 6 * bad.float()
         r = torch.nan_to_num(r).clamp(-15, 25)
         tout = self.episode_length_buf >= self.max_episode_length
         done = good | bad | tout
