@@ -3,8 +3,9 @@
     ./iso.sh isaac_spell.py --ckpt runs/a1/model_1000.pt --num_envs 8 --viz none --out runs/spell
 With --vision the planner and policy only ever see what the two cameras see.
 """
-import argparse, json, math, os, sys, time
+import argparse, io, json, math, os, sys, time
 import numpy as np, torch
+from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from isaaclab.app import add_launcher_args, launch_simulation
 p = argparse.ArgumentParser(); p.add_argument("--ckpt", required=True); p.add_argument("--num_envs", type=int, default=4); p.add_argument("--max_s", type=float, default=500)
@@ -29,12 +30,14 @@ def main(cfg):
     if a.vision:
         from tracker import Eyes
         eyes = Eyes(os.path.join(os.path.dirname(os.path.abspath(__file__)), a.vision), chars, E)
-    jam, fin, true_ok, rec, seen, track, eye_err, t0 = {}, np.full(E, -1), np.zeros(E, bool), [], [], [], [], time.time()
+    film = []; jam, fin, true_ok, rec, seen, track, eye_err, t0 = {}, np.full(E, -1), np.zeros(E, bool), [], [], [], [], time.time()
     good = lambda e, p: all(any(chars[i] == c and np.hypot(*(p[i, :2] - q)) < .010 for i in range(n)) for c, q in zip(S[e].want, slots))
     for t in range(int(a.max_s * 10)):
         true, _ = T.poses()
         if a.vision:
-            T.sim.render(); T.s.update(0.0); pose = eyes.look(T.images(), rod); seen.append(pose.astype(np.float32)); eye_err.append(np.array([[min(np.hypot(*(pose[e, i, :2] - true[e, j, :2])) for j in range(n) if chars[j] == chars[i]) for i in range(n)] for e in range(E)]))
+            T.sim.render(); T.s.update(0.0); img = T.images(); pose = eyes.look(img, rod); seen.append(pose.astype(np.float32)); eye_err.append(np.array([[min(np.hypot(*(pose[e, i, :2] - true[e, j, :2])) for j in range(n) if chars[j] == chars[i]) for i in range(n)] for e in range(E)]))
+            if t % 2 == 0:                                                    # keep small copies of the left camera's view for the video
+                for e in range(E): b = io.BytesIO(); Image.fromarray(img[e, 0].permute(1, 2, 0).cpu().numpy()).resize((640, 360)).save(b, "JPEG", quality=85); film.append(np.frombuffer(b.getvalue(), np.uint8))
         else: pose = true
         new = np.stack([rod[e] if (abs(pose[e]) > 5).any() else S[e].step(pose[e], rod[e]) for e in range(E)])      # wait at home until every block has been seen once
         for e in range(E):
@@ -57,6 +60,8 @@ def main(cfg):
     for r in R: print("RESULT", json.dumps(r))
     print(f"SPELLED {sum(r['really'] for r in R)}/{E} mean placed {np.mean([r['placed'] for r in R]):.1f}/{n}", flush=True)
     np.savez(a.out + ".npz", rec=torch.stack(rec).cpu().numpy().astype(np.float32), chars=chars, text=a.text.upper(), slots=slots, fps=60, origin=T.org.cpu().numpy(), links=T.arms[0].body_names, fin=fin, seen=np.array(seen))
+    if film: np.savez(a.out + "_cam.npz", data=np.concatenate(film), end=np.cumsum([len(f) for f in film]), envs=E, every=2)
+
 
 
 cfg = sim_utils.SimulationCfg(dt=1 / HZ, device=a.device)
