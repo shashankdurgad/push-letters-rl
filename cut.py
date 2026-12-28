@@ -45,13 +45,13 @@ def frames():
                 for k, line in enumerate(c["card"]): a = fade(t, .25 * k, c["len"]); D.text((W / 2, y + 104 * k), line, font=font(76 if k == 0 else 42, k > 0), fill=(255, 255, 255, int(255 * a)) if k == 0 else (190, 200, 215, int(255 * a)), anchor="mm")
                 yield Image.alpha_composite(im.convert("RGBA"), o).convert("RGB")
             continue
-        meta = json.load(open(c["frames"] + "/meta.json"))["frames"] if os.path.exists(c["frames"] + "/meta.json") else None; cam = Cam(c["cam"], c["env"]) if c.get("cam") else None; s0 = int(c.get("start", 0) * FPS)
+        meta = json.load(open(c["frames"] + "/meta.json"))["frames"] if os.path.exists(c["frames"] + "/meta.json") else None; cam = Cam(c["cam"], c["env"]) if c.get("cam") else None; sf = c.get("src_fps", FPS); idx = lambda i: int((c.get("start", 0) + i / FPS) * sf)
         for i in range(n):
-            t = i / FPS; im = Image.open(f"{c['frames']}/frames/{s0 + i:05d}.png").convert("RGB")
+            t = i / FPS; im = Image.open(f"{c['frames']}/frames/{idx(i):05d}.png").convert("RGB")
             if im.size != (W, H): im = im.resize((W, H), Image.LANCZOS)
             if cam and c.get("cam_from", 0) <= t < c.get("cam_to", 1e9):
-                v = cam.at(meta[s0 + i]["t"]); im.paste(Image.new("RGB", (648, 368), (235, 238, 245)), (W - 648 - 50, 50)); im.paste(v, (W - 644 - 50, 54)); D = ImageDraw.Draw(im); D.text((W - 644 - 50 + 12, 54 + 332), "What the robot sees", font=font(18), fill=(255, 255, 255))
-            if c.get("speed") and meta and meta[s0 + i]["speed"] > 1.3: D = ImageDraw.Draw(im); D.text((90, 60), f"{meta[s0 + i]['speed']:.0f}x speed", font=font(34), fill=(255, 255, 255))
+                v = cam.at(meta[idx(i)]["t"]); im.paste(Image.new("RGB", (648, 368), (235, 238, 245)), (W - 648 - 50, 50)); im.paste(v, (W - 644 - 50, 54)); D = ImageDraw.Draw(im); D.text((W - 644 - 50 + 12, 54 + 332), "What the robot sees", font=font(18), fill=(255, 255, 255))
+            if c.get("speed") and meta and meta[idx(i)]["speed"] > 1.3: D = ImageDraw.Draw(im); D.text((90, 60), f"{meta[idx(i)]['speed']:.0f}x speed", font=font(34), fill=(255, 255, 255))
             for q in c.get("captions", []): im = caption(im, q[2], fade(t, q[0], q[1]), q[3] if len(q) > 3 else None)
             k = min(1, (i + 1) / 8, (n - i) / 8) if c.get("dip", True) else 1
             yield im if k >= 1 else Image.eval(im, lambda x: int(x * k))

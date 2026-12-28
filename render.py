@@ -25,7 +25,7 @@ stage = new_stage()
 
 
 # ---- set ------------------------------------------------------------------------------------------------
-red, green, gold, white = material("Red", (.62, .025, .035), .28, coat=.8), material("Green", (.015, .23, .085), .28, coat=.8), material("Gold", (.85, .52, .06), .25, coat=.8), material("Ivory", (.86, .82, .72), .3, coat=.6)
+red, green, gold, white = material("Red", (.62, .025, .035), .42, coat=.25), material("Green", (.015, .23, .085), .42, coat=.25), material("Gold", (.85, .52, .06), .40, coat=.25), material("Ivory", (.86, .82, .72), .42, coat=.2)
 LOOK = {c: (red, green, gold, white)[k % 4] for k, c in enumerate(G.LETTERS)}; LOOK.update(H=red, A=green, P=gold, Y=red, O=gold, L=green, I=white, D=red, S=green)
 top, edge, steel, black, floor, wall = material("Top", (.085, .092, .105), .55), material("Edge", (.33, .19, .09), .45), material("Steel", (.82, .83, .85), .22, 1.), material("Black", (.02, .02, .022), .35), material("Floor", (.10, .10, .11), .35), material("Wall", (.055, .065, .085), .9)
 prim_box("/World/Table/Top", (.44, 0, -.012), (1.05, 1.62, .024), top); prim_box("/World/Table/Under", (.44, 0, -.045), (1.09, 1.66, .042), edge)

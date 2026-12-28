@@ -1,0 +1,110 @@
+{
+ "fps": 30,
+ "clips": [
+  {
+   "frames": "renders/draft1",
+   "src_fps": 10,
+   "start": 0,
+   "len": 4.4,
+   "speed": true,
+   "captions": [
+    [
+     0.5,
+     4.2,
+     "13 jumbled letters. Two robot arms.",
+     "The goal: push them into HAPPY HOLIDAYS"
+    ]
+   ]
+  },
+  {
+   "frames": "renders/worlds_before",
+   "start": 0,
+   "len": 3.9,
+   "captions": [
+    [
+     0.3,
+     3.7,
+     "Before training: random moves",
+     "Each tile is a practice world: push the letter onto its outline"
+    ]
+   ]
+  },
+  {
+   "frames": "renders/worlds_after",
+   "start": 0,
+   "len": 7.9,
+   "captions": [
+    [
+     0.3,
+     4.0,
+     "After training on two GB10s",
+     "Green = letter placed"
+    ],
+    [
+     4.2,
+     7.7,
+     "16,640 practice worlds at once",
+     "One policy for all 26 letters, learned by trial and error"
+    ]
+   ]
+  },
+  {
+   "frames": "renders/draft1",
+   "src_fps": 10,
+   "start": 4.5,
+   "len": 7,
+   "speed": true,
+   "cam": "runs/film2",
+   "env": 4,
+   "captions": [
+    [
+     0.4,
+     6.6,
+     "It works from two cameras alone",
+     "A small vision model finds every letter; the learned policy does the pushing"
+    ]
+   ]
+  },
+  {
+   "frames": "renders/draft1",
+   "src_fps": 10,
+   "start": 11.5,
+   "len": 17,
+   "speed": true,
+   "cam": "runs/film2",
+   "env": 4,
+   "captions": [
+    [
+     0.5,
+     6,
+     "Planning picks which letter goes where"
+    ],
+    [
+     7,
+     13,
+     "The arms hand letters across the middle"
+    ]
+   ]
+  },
+  {
+   "frames": "renders/draft1",
+   "src_fps": 10,
+   "start": 28.5,
+   "len": 6,
+   "speed": true
+  },
+  {
+   "frames": "renders/draft1",
+   "src_fps": 10,
+   "start": 34.5,
+   "len": 4.9
+  },
+  {
+   "card": [
+    "Trained entirely on two NVIDIA GB10s",
+    "Isaac Sim  |  MuJoCo Warp  |  PPO"
+   ],
+   "len": 3.5
+  }
+ ]
+}
