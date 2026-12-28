@@ -35,7 +35,7 @@
     [
      0.3,
      4.0,
-     "After 4.8 hours of training on two GB10s",
+     "After training on two GB10s",
      "A tile turns green when its letter is in place"
     ],
     [
@@ -122,7 +122,7 @@
   {
    "card": [
     "Trained entirely on two NVIDIA GB10s",
-    "Isaac Sim  |  MuJoCo Warp  |  PPO"
+    "4.8 hours of training  |  Isaac Sim  |  MuJoCo Warp  |  PPO"
    ],
    "len": 3.5
   }
