@@ -8,10 +8,10 @@ import argparse, math, time
 import numpy as np, torch
 import torch.nn as nn, torch.nn.functional as F
 import glyphs as G
+from speller import X0
 
 CAM_W, CAM_H, FOCAL, APERTURE = 1280, 720, 20.0, 20.955
-CAMS = {"cam_left": ((1.36, -0.62, 1.15), (0.47, -0.04, 0.0)), "cam_right": ((1.36, 0.62, 1.15), (0.47, 0.04, 0.0))}   # world eye, look-at
-X0 = 0.42
+CAMS = {"cam_left": ((X0 + .94, -0.62, 1.15), (X0 + .05, -0.04, 0.0)), "cam_right": ((X0 + .94, 0.62, 1.15), (X0 + .05, 0.04, 0.0))}   # world eye, look-at
 RES, STRIDE, U0, V1, GW, GH = 0.002, 4, -0.672, 0.296, 672, 352            # top-down picture: 2 mm pixels, u right, v down from V1
 NL = len(G.LETTERS)
 FOLD = torch.tensor([2 if c in G.SYMMETRIC else 1 for c in G.LETTERS])      # H, I, N, O, S, X, Z look the same upside down

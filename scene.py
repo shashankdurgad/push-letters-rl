@@ -13,10 +13,10 @@ from isaaclab.utils.math import create_rotation_matrix_from_view, matrix_from_qu
 import glyphs as G
 from core import PH, Z_UP
 from robots import UR5E_CFG
-from speller import HOME
+from speller import HOME, X0
 from vision import CAMS, CAM_H, CAM_W, FOCAL, APERTURE
 
-ROD, X0, BASE_Y, HZ = 0.24, 0.42, 0.32, 120
+ROD, BASE_Y, HZ = 0.24, 0.32, 120
 COL = {c: [(.80, .08, .10), (.05, .42, .20), (.93, .70, .12), (.93, .92, .88)][k % 4] for k, c in enumerate(G.LETTERS)}
 
 

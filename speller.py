@@ -10,10 +10,11 @@ from scipy.optimize import linear_sum_assignment
 import glyphs as G
 from core import NOBS, Z_UP, V_UP, VZ, build_obs, hover_jitter, rod_target
 
+X0 = 0.42                                        # how far the text's top row is from the arm bases
 U_LIM, V_LO, V_HI = 0.68, -0.42, 0.30            # where a rod may go
-FENCE = np.array([[-0.60, -0.33], [0.60, 0.14]])  # letters are never pushed further out than this
+FENCE = np.array([[-0.60, -0.30], [0.60, 0.13]])  # letters are never pushed further out than this
 SEP = 0.22                                       # arms keep their rods at least this far apart sideways
-INNER, REACH, BASES = 0.20, 0.83, np.array([[-0.32, 0.42], [0.32, 0.42]])  # how far across, and how far out, an arm may go
+INNER, REACH, BASES = 0.20, 0.83, np.array([[-0.32, X0], [0.32, X0]])  # how far across, and how far out, an arm may go
 HOME = np.array([[-0.50, 0.12], [0.50, 0.12]])
 MAX_ROW, MAX_ROWS, MAX_TABLE = 9, 2, 20
 PATIENCE = 90                                    # control steps before trying something else; 90% of good pushes take under 65
@@ -97,7 +98,7 @@ class Grid:
         return (int(np.clip(round((p[0] - self.u[0]) / self.RES), 0, len(self.u) - 1)), int(np.clip(round((p[1] - self.v[0]) / self.RES), 0, len(self.v) - 1)))
 
     def path(self, pose, skip, goal, a):
-        C, s, g = self.cost(pose, skip) + 25 * np.clip((-0.09 - self.pts[..., 0] * (-1 if a == 0 else 1)) / 0.03, 0, 1) + 25 * np.clip((0.06 - spare_reach(self.pts, a)) / 0.02, 0, 1), self.idx(pose[skip]), self.idx(goal)
+        C, s, g = self.cost(pose, skip) + 25 * np.clip((-0.09 - self.pts[..., 0] * (-1 if a == 0 else 1)) / 0.03, 0, 1) + 25 * np.clip((0.06 - spare_reach(self.pts, a)) / 0.02, 0, 1) + 6 * np.clip((-0.235 - self.pts[..., 1]) / 0.06, 0, 1), self.idx(pose[skip]), self.idx(goal)
         D = np.full(C.shape, np.inf); D[g] = 0; prev = {}; H = [(0, g)]
         while H:
             d, n = heapq.heappop(H)
@@ -124,7 +125,7 @@ class Speller:
         self.shape = torch.tensor(np.stack([G.SHAPES[G.LETTERS.index(c)] for c in self.chars]))
         self.sym = np.array([c in G.SYMMETRIC for c in self.chars])
         self.grid, self.job, self.slot_of, self.placed = Grid(), [None, None], None, np.zeros(self.n, bool)
-        self.miss = []; self.prio, self.t, self.fails = 0, 0, np.zeros(self.n, int); self.stats = dict(jobs=0, timeouts=0, yields=0)
+        self.miss = []; self.pull = np.zeros(self.n, bool); self.cool = np.zeros(self.n); self.prio, self.t, self.fails = 0, 0, np.zeros(self.n); self.stats = dict(jobs=0, timeouts=0, yields=0, pulls=0)
 
     # ---- what is where -----------------------------------------------------------------------------------
     def gyaw(self, i, yaw):
@@ -164,6 +165,7 @@ class Speller:
         best = None
         for i in range(self.n):
             if self.placed[i] or i in busy: continue
+            if self.t < self.cool[i] and (~self.placed & (self.t >= self.cool)).any(): continue      # tried in vain a moment ago: do the others first
             spare = self.slot_of[i] < 0
             u, s = pose[i, 0], pose[i, :2] if spare else self.slots[self.slot_of[i]]
             hand = not spare and s[0] * sg < -0.05                        # belongs to the other side: push to the middle, hand over
@@ -180,13 +182,16 @@ class Speller:
             if best is None or score < best[0]: best = (score, i, hand)
         if best is None: return None
         _, i, hand = best
-        if self.slot_of[i] < 0:                                           # a spare in the way: to the nearest clear spot outside the word
+        pull = self.pull[i] and not hand and self.slot_of[i] >= 0
+        if pull or self.slot_of[i] < 0:                                   # a spare in the way, or a letter wedged askew: to the nearest clear spot outside the word
             C = self.grid.cost(pose, i); P = self.grid.pts; far = np.min([rect_dist(P, q, 0.0) for q in self.slots], 0)
-            ok = (far > 0.065) & (C < 1.5) & (P[..., 0] * sg > 0) & (abs(P[..., 0]) < .56) & (P[..., 1] > -.30) & (P[..., 1] < .12) & (spare_reach(P, a) > .065)
-            if not ok.any(): return None
-            K = np.argwhere(ok); s = P[tuple(K[np.linalg.norm(P[ok] - pose[i, :2], axis=-1).argmin()])].copy(); hand = True
+            ok = (far > (0.05 if pull else 0.065)) & (C < 1.05) & (P[..., 0] * sg > (-.06 if pull else 0)) & (abs(P[..., 0]) < .56) & (P[..., 1] > -.30) & (P[..., 1] < .12) & (spare_reach(P, a) > .065)
+            if ok.any():
+                K = np.argwhere(ok); s = P[tuple(K[np.linalg.norm(P[ok] - pose[i, :2], axis=-1).argmin()])].copy(); hand = True; self.stats["pulls"] += int(pull)
+            elif pull: pull = False; s = self.slots[self.slot_of[i]].copy()
+            else: return None
         else: s = self.slots[self.slot_of[i]].copy()
-        if self.slot_of[i] >= 0 and hand:                                                          # a clear spot on the other side of the middle
+        if self.slot_of[i] >= 0 and hand and not pull:                                                          # a clear spot on the other side of the middle
             C = self.grid.cost(pose, i); P = self.grid.pts
             ok = (P[..., 0] * -sg > 0.055) & (P[..., 0] * -sg < 0.12) & (C < 1.5) & (spare_reach(P, a) > .065) & (spare_reach(P, 1 - a) > .065) & ((P[..., 1] < self.slots[:, 1].min() - 0.09) | ((P[..., 1] > 0.085) & (P[..., 1] < 0.13)))
             if ok.any():
@@ -194,8 +199,8 @@ class Speller:
             else:
                 hand = False
         self.stats["jobs"] += 1
-        self.log(f"t={self.t/10:.1f}s arm{a} {'clears' if self.slot_of[i] < 0 else 'hands over' if hand else 'places'} {self.chars[i]}{i}")
-        return dict(arm=a, i=i, dst=s, hand=hand, u=s[0], tries=0, sub=None)
+        self.log(f"t={self.t/10:.1f}s arm{a} {'clears' if self.slot_of[i] < 0 else 'pulls out' if pull else 'hands over' if hand else 'places'} {self.chars[i]}{i}")
+        return dict(arm=a, i=i, dst=s, hand=hand, pull=pull, u=s[0], tries=0, sub=None)
 
     def subgoal(self, j, pose):
         i, dst = j["i"], j["dst"]; p = pose[i, :2]
@@ -226,8 +231,8 @@ class Speller:
             j = self.job[a]
             if j:
                 i = j["i"]; d = np.linalg.norm(pose[i, :2] - j["sub"]); dy = abs(wrap(pose[i, 2] - j["gy"]))
-                if (not j["hand"] and self.placed[i]) or (j["hand"] and np.linalg.norm(pose[i, :2] - j["dst"]) < 0.03):
-                    self.fails[i] = 0; self.job[a] = j = None
+                if (not j["hand"] and self.placed[i]) or (j["hand"] and np.linalg.norm(pose[i, :2] - j["dst"]) < 0.03 and (not j["pull"] or dy < 0.2)):
+                    self.fails[i] = 0; self.pull[i] = False; self.job[a] = j = None
                 elif pose[i, 0] * (-1 if a == 0 else 1) < -0.15: self.job[a] = j = None   # strayed to the other arm's side
                 elif not j["final"] and d < 0.025: self.subgoal(j, pose)
                 elif j["t"] > PATIENCE:
@@ -235,7 +240,11 @@ class Speller:
                     o = [k for k in range(self.n) if k != i]; rd = rect_dist(pose[o, :2], pose[i, :2], pose[i, 2])
                     self.miss.append(dict(c=self.chars[i], arm=a, p=np.round(pose[i], 2).tolist(), at=np.round(rod[a], 3).tolist(), sub=np.round(j["sub"], 2).tolist(), final=j["final"], hand=j["hand"], d=round(1000 * d), dy=round(math.degrees(dy)), rod=round(1000 * float(np.linalg.norm(rod[a, :2] - pose[i, :2]))), z=round(1000 * rod[a, 2]),
                                           near=[round(1000 * float(x)) for x in np.sort(rect_dist(pose[i, :2][None], pose[o, :2], pose[o, 2]))[:3]], gnear=[round(1000 * float(x)) for x in np.sort(rect_dist(j["sub"][None], pose[o, :2], pose[o, 2]))[:2]], wait=j.get("wait", 0)))
-                    if j["tries"] > 1: self.fails[i] += 1; self.job[a] = j = None
+                    if j["tries"] > 1 or j["final"]:
+                        self.cool[i] = self.t + 150 * (1 + self.fails[i])
+                    wedged = j["final"] and not j["hand"] and self.gap(i, pose) < 0.03
+                    if wedged or j["pull"]: self.pull[i] = wedged; self.fails[i] += 0.5; self.job[a] = j = None      # stop fiddling: next time slide it out, straighten it, push it back
+                    elif j["tries"] > 1: self.fails[i] += 1; self.job[a] = j = None
                     else: self.subgoal(j, pose)
             if j is None:
                 if a == self.prio: self.prio = 1 - a
@@ -294,8 +303,9 @@ class Speller:
                 if k != i and rect_dist(r[:2], real[k, :2], real[k, 2]) > 0.012 and touch[k] > 0.040: continue
                 p, a_ = real[k, :2], j["arm"]
                 out = [np.eye(2)[x] * (1 if p[x] > 0 else -1) for x in (0, 1) if not FENCE[0, x] < p[x] < FENCE[1, x]]
-                if spare_reach(p, a_) < 0.05: out.append((p - BASES[a_]) / np.linalg.norm(p - BASES[a_]))
-                for o in out: d[:2] -= max(d[:2] @ o, 0) * o              # sideways and inwards are still fine
+                if spare_reach(p, a_) < 0.09: out.append((p - BASES[a_]) / np.linalg.norm(p - BASES[a_]))
+                for o in out:
+                    d[:2] -= max(d[:2] @ o, 0) * o                        # sideways and inwards are still fine
             if np.linalg.norm(d[:2]) < 0.25 * np.linalg.norm(step): d[:2] = 0; d[2] = VZ
         j["last"] = a.clone()
         n = r + d; lo, hi = (-U_LIM, INNER) if j["arm"] == 0 else (-INNER, U_LIM)

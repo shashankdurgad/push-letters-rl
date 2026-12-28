@@ -141,6 +141,11 @@ class PushEnv:
         pick = (ok.float() + 1e-3 * U(n, K)).argmax(1); ar = torch.arange(n, device=D)
         L = torch.where(ok[ar, pick][:, None], cand[ar, pick], torch.zeros(n, 2, device=D))
         Ly = (2 * U(n) - 1) * math.pi * (0.1 + 0.9 * lev)
+        # a quarter start wedged: close to the slot, askew, right beside the neighbours
+        wd = U(n) < 0.25 * lev; d2, t2, y2 = U(n, K) * 0.08, U(n, K) * 2 * math.pi, (2 * U(n, K) - 1) * 1.2; c2 = torch.stack([d2 * t2.cos(), d2 * t2.sin()], -1)
+        kp = rot(self.kp[None, None], y2[:, :, None]) + c2[:, :, None]; gap = box_closest(kp[:, :, :, None], O[:, None, None, :], half, Oy[:, None, None, :]).norm(dim=-1).amin((-1, -2))
+        ok2 = (gap > 0.002) & ((c2[:, :, None] - O[:, None]).norm(dim=-1).amin(-1) > 0.052); p2 = (ok2.float() + 1e-3 * U(n, K)).argmax(1); wd = wd & ok2[ar, p2]
+        L = torch.where(wd[:, None], c2[ar, p2], L); Ly = torch.where(wd, y2[ar, p2], Ly)
         # clutter, clear of everything
         for k in range(NOBS):
             want = ~placed[:, k] & (U(n) < 0.6)
@@ -149,7 +154,7 @@ class PushEnv:
             others = torch.cat([O, L[:, None], torch.zeros(n, 1, 2, device=D)], 1)
             dd = (cd[:, :, None] - others[:, None]).norm(dim=-1)
             dd[:, :, k] = 9
-            ok = dd.min(-1).values > 0.092
+            ok = dd.min(-1).values > 0.082
             pk = (ok.float() + 1e-3 * U(n, K)).argmax(1); good = want & ok[ar, pk]
             O[:, k] = torch.where(good[:, None], cd[ar, pk], O[:, k]); Oy[:, k] = torch.where(good, U(n) * 2 * math.pi, Oy[:, k])
         mix = U(n, NOBS).argsort(1); O, Oy = O.gather(1, mix[..., None].expand(-1, -1, 2)), Oy.gather(1, mix)                       # no slot of the input means anything special
