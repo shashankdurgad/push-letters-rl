@@ -12,7 +12,7 @@ import glyphs as G
 CAM_W, CAM_H, FOCAL, APERTURE = 1280, 720, 20.0, 20.955
 CAMS = {"cam_left": ((1.36, -0.62, 1.15), (0.47, -0.04, 0.0)), "cam_right": ((1.36, 0.62, 1.15), (0.47, 0.04, 0.0))}   # world eye, look-at
 X0 = 0.42
-RES, STRIDE, U0, V1, GW, GH = 0.002, 4, -0.672, 0.232, 672, 320            # top-down picture: 2 mm pixels, u right, v down from V1
+RES, STRIDE, U0, V1, GW, GH = 0.002, 4, -0.672, 0.296, 672, 352            # top-down picture: 2 mm pixels, u right, v down from V1
 NL = len(G.LETTERS)
 FOLD = torch.tensor([2 if c in G.SYMMETRIC else 1 for c in G.LETTERS])      # H, I, N, O, S, X, Z look the same upside down
 
@@ -98,9 +98,10 @@ def score(net, X, P, C, bs=32):
 
 
 def main():
-    p = argparse.ArgumentParser(); p.add_argument("data", nargs="+"); p.add_argument("--out", default="runs/vision.pt"); p.add_argument("--iters", type=int, default=12000); p.add_argument("--bs", type=int, default=24); p.add_argument("--lr", type=float, default=2e-3); a = p.parse_args()
+    p = argparse.ArgumentParser(); p.add_argument("data", nargs="+"); p.add_argument("--out", default="runs/vision.pt"); p.add_argument("--init"); p.add_argument("--iters", type=int, default=12000); p.add_argument("--bs", type=int, default=24); p.add_argument("--lr", type=float, default=2e-3); a = p.parse_args()
     D = [np.load(f, mmap_mode="r") for f in a.data]; X = torch.cat([torch.from_numpy(np.load(f.replace(".npz", "_x.npy"))) for f in a.data]); P = torch.cat([torch.from_numpy(d["pose"]) for d in D]).float(); C = torch.cat([torch.from_numpy(d["cls"]) for d in D]).long()
     N = len(X); V = max(N // 25, 64); print("pictures", N, tuple(X.shape[1:]), flush=True); torch.manual_seed(0); net = LetterNet().cuda().to(memory_format=torch.channels_last)
+    if a.init: net.load_state_dict(torch.load(a.init, weights_only=True))
     opt = torch.optim.AdamW(net.parameters(), a.lr, weight_decay=.02); sch = torch.optim.lr_scheduler.OneCycleLR(opt, a.lr, a.iters, pct_start=.08); t0 = time.time()
     for it in range(1, a.iters + 1):
         i = torch.randint(0, N - V, (a.bs,)); x = X[i].cuda().float() / 255; q, c = P[i].cuda(), C[i].cuda()

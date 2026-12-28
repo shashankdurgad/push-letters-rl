@@ -33,7 +33,7 @@ class Eyes:
                 D = np.where(new[I][:, None], .5, np.linalg.norm(np.nan_to_num(P[I])[:, None, :2] - r[J][None, :, 1:3], axis=-1)); a, b = linear_sum_assignment(D); hit = set()
                 for x, y in zip(a, b):
                     i, q = I[x], r[J[y], 1:4]
-                    if not new[i] and D[x, y] > .03 + .01 * min(self.hidden[e, i], 10): continue          # too far to be the same block
+                    if not new[i] and D[x, y] > .03 + .01 * self.hidden[e, i]: continue                    # too far to be the same block, unless it has been lost for a while
                     hit.add(i); f = int(FOLD[c])
                     if new[i]: P[i] = q; continue
                     d = q[2] - P[i, 2]; d = wrap(d * f) / f; w = self.blend; P[i, :2] += w * (q[:2] - P[i, :2]); P[i, 2] = wrap(P[i, 2] + w * d)

@@ -6,7 +6,7 @@ import argparse, json, math, os, sys, time
 import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 p = argparse.ArgumentParser(); p.add_argument("--run", required=True); p.add_argument("--env", type=int, default=0); p.add_argument("--out", default="renders/v1")
-p.add_argument("--width", type=int, default=1920); p.add_argument("--height", type=int, default=1080); p.add_argument("--fps", type=int, default=30); p.add_argument("--spp", type=int, default=48)
+p.add_argument("--width", type=int, default=1920); p.add_argument("--height", type=int, default=1080); p.add_argument("--fps", type=int, default=30); p.add_argument("--spp", type=int, default=16)
 p.add_argument("--stills", action="store_true"); p.add_argument("--timing", action="store_true"); p.add_argument("--limit", type=int, default=0, help="stop after this many frames"); p.add_argument("--shots", default=os.path.join(HERE, "shots.json")); a = p.parse_args()
 a.run, a.out = os.path.join(HERE, a.run), os.path.join(HERE, a.out); os.makedirs(a.out + "/frames", exist_ok=True)
 from isaacsim import SimulationApp
@@ -34,10 +34,6 @@ prim_box("/World/Floor", (0, 0, -.79), (14, 14, .02), floor); prim_box("/World/W
 for s in (-1, 1): prim_box(f"/World/Mount{s+1}", (0, s * .32, -.004), (.2, .2, .012), steel)
 light("/World/L/Key", (1.6, -1.8, 2.3), (.4, 0, 0), 1.4, 1.0, 11000, (1., .93, .84)); light("/World/L/Fill", (1.4, 2.2, 1.8), (.4, 0, 0), 1.6, 1.2, 4500, (.80, .88, 1.)); light("/World/L/Rim", (-1.6, 0, 2.3), (.4, 0, .1), 2.4, .6, 6500, (1., .97, .92))
 D = UsdLux.DomeLight.Define(stage, "/World/L/Dome"); D.CreateIntensityAttr(170); D.CreateColorAttr(Gf.Vec3f(.8, .87, 1.))
-rng = np.random.default_rng(4)                                               # out-of-focus warm lights on the back wall
-for i in range(46):
-    c = [(1., .55, .2), (1., .25, .15), (.3, .9, .4), (1., .8, .45)][i % 4]; s = UsdGeom.Sphere.Define(stage, f"/World/Bokeh/s{i}"); s.CreateRadiusAttr(.017); y = -3.2 + 6.4 * i / 45
-    UsdGeom.Xformable(s).AddTranslateOp().Set(Gf.Vec3d(-2.5, y, 1.02 + .16 * math.sin(i * .55) + .05 * rng.normal())); bind(s, material(f"Bulb{i}", (0, 0, 0), emit=[8 * u for u in c]))
 
 # ---- actors ---------------------------------------------------------------------------------------------
 actors = []
@@ -72,6 +68,7 @@ def set_cam(s, u):
 quality(a.spp); rep.orchestrator.set_capture_on_play(False); rp = rep.create.render_product("/World/Cam", (a.width, a.height)); rgb = rep.AnnotatorRegistry.get_annotator("rgb"); rgb.attach(rp)
 pose(0); set_cam(SHOTS[0], 0)
 for _ in range(40): app.update()
+rep.orchestrator.step(delta_time=0.0, rt_subframes=1)                        # starts the capture pipeline; after this every app.update() delivers a frame
 val = lambda x: END + float(x[3:] or 0) if isinstance(x, str) else float(x)   # "end-20" = 20 s before the phrase is finished
 meta, k, t0 = [], 0, time.time(); total = sum(int(s["len"] * a.fps) for s in SHOTS)
 for si, s in enumerate(SHOTS):
@@ -79,9 +76,9 @@ for si, s in enumerate(SHOTS):
     N = int(s["len"] * a.fps); A, B = val(s["t"][0]), val(s["t"][1])
     for i in ([N // 6, N * 5 // 6] if a.stills else range(N)):
         u = i / max(N - 1, 1); ts = A + (B - A) * u; pose(ts * FPS_REC); set_cam(s, u); t1 = time.time()
-        for _ in range(3 if a.stills or i == 0 else 1): rep.orchestrator.step(delta_time=0.0, rt_subframes=1)      # the picture trails the scene by a frame, so repeat at cuts
+        for _ in range(4 if a.stills or i == 0 else 1): app.update()              # the picture trails the scene slightly, so repeat at cuts
         if a.timing: print(f"FRAME {k} {time.time()-t1:.2f}s", flush=True)
-        Image.fromarray(rgb.get_data()[..., :3]).save(f"{a.out}/frames/{'s%d_%d' % (si, i) if a.stills else '%05d' % k}.png"); meta.append(dict(shot=si, t=ts, speed=(B - A) / s["len"])); k += 1
+        Image.fromarray(np.array(rgb.get_data(), copy=True)[..., :3]).save(f"{a.out}/frames/{'s%d_%d' % (si, i) if a.stills else '%05d' % k}.png"); meta.append(dict(shot=si, t=ts, speed=(B - A) / s["len"])); k += 1
         if a.limit and k >= a.limit: break
         if k % 30 == 0: print(f"RENDER {k}/{total} {(time.time()-t0)/k:.2f} s/frame", flush=True)
 json.dump(dict(fps=a.fps, end=END, frames=meta), open(a.out + "/meta.json", "w")); print("RENDER done", flush=True); app.close()

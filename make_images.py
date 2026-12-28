@@ -4,6 +4,9 @@
 """
 import argparse, math, os, sys, time
 import numpy as np, torch
+from shapely import affinity
+from shapely.geometry import box
+from shapely.ops import unary_union
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from isaaclab.app import add_launcher_args, launch_simulation
 p = argparse.ArgumentParser(); p.add_argument("--num_envs", type=int, default=24); p.add_argument("--count", type=int, default=12000); p.add_argument("--seed", type=int, default=0); p.add_argument("--out", default="runs/img0"); add_launcher_args(p); a = p.parse_args()
@@ -14,17 +17,25 @@ from scene import HZ, Table
 from speller import BASES, HOME, INNER, REACH, U_LIM, V_HI, V_LO, layout
 from vision import GH, GW, rectify, warp_grid
 rng = np.random.default_rng(a.seed)
+SHAPE = [unary_union([affinity.translate(affinity.rotate(box(-hx, -hy, hx, hy), w, use_radians=True), x, y) for x, y, hx, hy, w in G.boxes(c)]) for c in G.LETTERS]
+
+
+def outline(i, q):
+    c, s = math.cos(q[2]), math.sin(q[2]); return affinity.affine_transform(SHAPE[i], [c, -s, s, c, q[0], q[1]])
 
 
 def blocks(n):
-    """a random table: some letters in tidy rows, the rest scattered, never overlapping much"""
+    """a random table: some letters in tidy rows, the rest scattered, some pushed right up against each other"""
+    tight = rng.random() < .6; polys = []
     P = np.full((n, 3), np.nan); k = rng.integers(8, 19); ids = rng.permutation(n)[:k]; done = []
     slots = layout(("ABCDEFGHI"[:rng.integers(3, 10)], "ABCDEFGHI"[:rng.integers(3, 10)]))[1]; slots = slots[rng.permutation(len(slots))][:rng.integers(0, len(slots) + 1)]; tidy = rng.uniform(0, 1) ** 2
     for j, i in enumerate(ids):
         for _ in range(80):
-            if j < len(slots): q = np.r_[slots[j] + rng.normal(0, .010 * tidy, 2), rng.normal(0, .25 * tidy) + (math.pi if G.LETTERS[i] in G.SYMMETRIC and rng.random() < .5 else 0)]; sep = .060
-            else: q = np.r_[rng.uniform(-.62, .62), rng.uniform(-.36, .18), rng.uniform(-math.pi, math.pi)]; sep = rng.choice([.068, .085])
-            if all(np.hypot(*(q[:2] - z[:2])) > sep for z in done): done.append(q); P[i] = q; break
+            if j < len(slots): q = np.r_[slots[j] + rng.normal(0, .010 * tidy, 2), rng.normal(0, .25 * tidy) + (math.pi if G.LETTERS[i] in G.SYMMETRIC and rng.random() < .5 else 0)]
+            elif tight and done and rng.random() < .6: q = np.r_[done[rng.integers(len(done))][:2] + rng.normal(0, .045, 2), rng.uniform(-math.pi, math.pi)]      # next to another block
+            else: q = np.r_[rng.uniform(-.62, .62), rng.uniform(-.36, .26), rng.uniform(-math.pi, math.pi)]
+            o = outline(i, q)
+            if abs(q[0]) < .64 and -.39 < q[1] < .27 and all(np.hypot(*(q[:2] - z[:2])) > .09 or o.distance(y) > .0004 for z, y in zip(done, polys)): done.append(q); polys.append(o); P[i] = q; break
             if j < len(slots): break
     return P
 
