@@ -7,9 +7,10 @@ import heapq, math
 import numpy as np, torch
 from scipy.optimize import linear_sum_assignment
 import glyphs as G
-from core import NOBS, Z_DOWN, Z_UP, V_UP, VZ, build_obs, rod_target
+from core import NOBS, Z_UP, V_UP, VZ, build_obs, hover_jitter, rod_target
 
-U_LIM, V_LO, V_HI = 0.66, -0.40, 0.20            # where a rod may go
+U_LIM, V_LO, V_HI = 0.68, -0.42, 0.25            # where a rod may go
+FENCE = np.array([[-0.60, -0.33], [0.60, 0.14]])  # letters are never pushed further out than this
 SEP = 0.22                                       # arms keep their rods at least this far apart sideways
 HOME = np.array([[-0.50, 0.12], [0.50, 0.12]])
 PLACED, LOST = (0.0055, math.radians(4.5)), (0.0085, math.radians(7))
@@ -33,7 +34,7 @@ def jumble(n, slots, rng, tries=4000):
     while True:
         P = []
         for _ in range(tries):
-            p = np.array([rng.uniform(-0.58, 0.58), rng.uniform(-0.30, 0.12)])
+            p = np.array([rng.uniform(-0.58, 0.58), rng.uniform(-0.30, 0.11)])
             if (lo < p).all() and (p < hi).all():
                 continue
             if all(np.linalg.norm(p - q) > 0.095 for q in P):
@@ -92,7 +93,7 @@ class Speller:
         self.onehot = torch.nn.functional.one_hot(torch.tensor([G.LETTERS.index(c) for c in self.chars]), len(G.LETTERS)).float()
         self.sym = np.array([c in G.SYMMETRIC for c in self.chars])
         self.grid, self.job, self.slot_of, self.placed = Grid(), [None, None], None, np.zeros(self.n, bool)
-        self.prio, self.t, self.fails = 0, 0, np.zeros(self.n, int); self.stats = dict(jobs=0, timeouts=0, yields=0)
+        self.miss = []; self.prio, self.t, self.fails = 0, 0, np.zeros(self.n, int); self.stats = dict(jobs=0, timeouts=0, yields=0)
 
     # ---- what is where -----------------------------------------------------------------------------------
     def gyaw(self, i, yaw):
@@ -129,7 +130,10 @@ class Speller:
             row, inner = -s[1] / G.ROW_PITCH, abs(s[0])
             score = (0 if hand else 0.25) + 0.9 * row + 0.5 * inner + 0.3 * np.linalg.norm(pose[i, :2] - s) + 0.35 * self.fails[i]
             other = self.job[1 - a]
-            if other and abs(s[0]) < 0.12 and abs(other["u"]) < 0.12: score += 1.0
+            if other:                                                     # work well away from the other arm if possible
+                mine = [s[0], u] if not hand else [0.0, u]; his = [other["u"], pose[other["i"], 0]]
+                gap = (min(his) - max(mine)) if a == 0 else (min(mine) - max(his))
+                if gap < SEP + 0.04: continue                             # wait rather than crowd the other arm
             if best is None or score < best[0]: best = (score, i, hand)
         if best is None: return None
         _, i, hand = best
@@ -179,9 +183,13 @@ class Speller:
                 elif not j["final"] and d < 0.025: self.subgoal(j, pose)
                 elif j["t"] > 160:
                     self.stats["timeouts"] += 1; j["tries"] += 1
+                    o = [k for k in range(self.n) if k != i]; rd = rect_dist(pose[o, :2], pose[i, :2], pose[i, 2])
+                    self.miss.append(dict(c=self.chars[i], final=j["final"], hand=j["hand"], d=round(1000 * d), dy=round(math.degrees(dy)), rod=round(1000 * float(np.linalg.norm(rod[a, :2] - pose[i, :2]))), z=round(1000 * rod[a, 2]),
+                                          near=[round(1000 * float(x)) for x in np.sort(rect_dist(pose[i, :2][None], pose[o, :2], pose[o, 2]))[:3]], gnear=[round(1000 * float(x)) for x in np.sort(rect_dist(j["sub"][None], pose[o, :2], pose[o, 2]))[:2]], wait=j.get("wait", 0)))
                     if j["tries"] > 1: self.fails[i] += 1; self.job[a] = j = None
                     else: self.subgoal(j, pose)
             if j is None:
+                if a == self.prio: self.prio = 1 - a
                 self.job[a] = j = self.pick(a, pose)
                 if j: self.subgoal(j, pose)
             new[a] = self.go_home(a, rod[a]) if j is None else self.push(j, pose, rod[a])
@@ -191,7 +199,10 @@ class Speller:
             y = 1 - self.prio; self.stats["yields"] += 1
             up = min(rod[y, 2] + VZ, Z_UP); du = (-1 if y == 0 else 1) * V_UP * (1 if up > 0.045 else 0)
             new[y] = [np.clip(rod[y, 0] + du, -U_LIM, U_LIM), rod[y, 1], up]
-            if self.job[y]: self.job[y]["last"] = torch.zeros(1, 3)
+            if self.job[self.prio]: self.job[self.prio]["t"] += 1
+            if self.job[y]:
+                j = self.job[y]; j["last"] = torch.zeros(1, 3); j["wait"] = j.get("wait", 0) + 1
+                if j["wait"] > 25: self.job[y] = None                       # give up the spot and look for other work
             if new[1, 0] - new[0, 0] < SEP - 0.04: new[self.prio] = rod[self.prio]
         else:
             for a in (0, 1):
@@ -216,8 +227,19 @@ class Speller:
         present = (O.norm(dim=-1) < 0.45).float()
         obs = build_obs(L, Ly, gy, bx, oh, P, Pz, O, Oy, present, T(j["ob0"][k3] - q)[None], j["last"], T(min(j["t"] / 200, 0.7))[None])
         with torch.inference_mode():
-            a = self.actor({"policy": obs}).clamp(-1, 1)
+            a = hover_jitter(self.actor({"policy": obs}).clamp(-1, 1), Pz)
+        # nothing has moved for 2.5 s: lift, step aside for a moment, come at it from somewhere else
+        here = np.r_[pose[i, :2], 0.03 * pose[i, 2]]
+        if j.get("mark") is None or np.linalg.norm(here - j["mark"]) > 0.0015: j["mark"], j["still"] = here, 0
+        j["still"] = j.get("still", 0) + 1
+        if j["still"] > 25:
+            j["burst"], j["still"] = 7, 0; th = self.rng.uniform(-math.pi, math.pi); j["dir"] = T([[math.cos(th), math.sin(th), 1.0]])
+        if j.get("burst", 0) > 0:
+            j["burst"] -= 1; a = j["dir"].clone()
         d = rod_target(a, P, Pz, L, Ly, bx, T(pose[oth, :2] - q)[None], T(pose[oth, 2])[None], lim=2.0)[0].numpy()
+        if r[2] < 0.045:
+            for ax in (0, 1):
+                if (pose[i, ax] > FENCE[1, ax] and d[ax] > 0) or (pose[i, ax] < FENCE[0, ax] and d[ax] < 0): d[:2] = 0; d[2] = VZ
         j["last"] = a.clone()
         n = r + d
         return np.r_[np.clip(n[0], -U_LIM, U_LIM), np.clip(n[1], V_LO, V_HI), n[2]]

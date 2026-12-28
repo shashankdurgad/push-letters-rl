@@ -30,19 +30,22 @@ def run(ckpt, seed, max_s=600, verbose=False, trace=None, lines=("HAPPY", "HOLID
             d.mocap_pos[:] = rod + (new - rod) * (k + 1) / SUB; mujoco.mj_step(m, d)
         rod = new
     if trace: np.savez(trace, tr=np.array(tr), chars=S.chars, slots=S.slots, n=n)
-    return dict(seed=seed, spelled=S.done, placed=int(S.placed.sum()), most=most, sim_s=round(t / 10), missing="".join(S.chars[i] for i in range(n) if not S.placed[i]), **S.stats)
+    return dict(miss=S.miss, seed=seed, spelled=S.done, placed=int(S.placed.sum()), most=most, sim_s=round(t / 10), missing="".join(S.chars[i] for i in range(n) if not S.placed[i]), **S.stats)
 
 NUM = None
 if __name__ == "__main__":
     p = argparse.ArgumentParser(); p.add_argument("ckpt"); p.add_argument("--seeds", default="0:8"); p.add_argument("--max_s", type=float, default=600)
-    p.add_argument("--trace"); p.add_argument("--verbose", action="store_true"); p.add_argument("--jobs", type=int, default=8)
+    p.add_argument("--miss", action="store_true"); p.add_argument("--trace"); p.add_argument("--verbose", action="store_true"); p.add_argument("--jobs", type=int, default=8)
     a = p.parse_args(); NUM = torch.load(a.ckpt, map_location="cpu", weights_only=True)["actor_state_dict"]["mlp.0.weight"].shape[1]
     s0, s1 = map(int, a.seeds.split(":")); t0 = time.time()
     if a.trace or a.verbose:
-        print(json.dumps(run(a.ckpt, s0, a.max_s, a.verbose, a.trace)))
+        r = run(a.ckpt, s0, a.max_s, a.verbose, a.trace); print(*r.pop('miss'), sep='\n'); print(json.dumps(r))
     else:
         import multiprocessing as mp
         with mp.get_context("fork").Pool(a.jobs) as pool:
             R = [r.get() for r in [pool.apply_async(run, (a.ckpt, s, a.max_s)) for s in range(s0, s1)]]
+        M = [m for r in R for m in r.pop("miss")]
         for r in R: print(json.dumps(r))
+        if a.miss:
+            for m in M[:60]: print(m)
         print(f"SPELLED {sum(r['spelled'] for r in R)}/{len(R)}  mean placed {np.mean([r['placed'] for r in R]):.1f}/13  wall {time.time()-t0:.0f}s")

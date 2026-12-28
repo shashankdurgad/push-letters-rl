@@ -1,9 +1,9 @@
 """Evaluate a checkpoint, and save top-down traces of a few episodes for drawing."""
 import argparse, json, numpy as np, torch, glyphs as G
 from push_env import PushEnv
-from core import make_actor
+from core import hover_jitter, make_actor
 p = argparse.ArgumentParser(); p.add_argument("ckpt"); p.add_argument("--envs", type=int, default=2304); p.add_argument("--level", type=float, default=1.0)
-p.add_argument("--out"); p.add_argument("--traces", type=int, default=18)
+p.add_argument("--out"); p.add_argument("--jitter", type=int, default=1); p.add_argument("--traces", type=int, default=18)
 a = p.parse_args()
 env = PushEnv(a.envs, level=a.level, fixed_level=True, seed=123)
 obs = env.get_observations()
@@ -15,7 +15,7 @@ with torch.inference_mode():
         if a.out:
             k = a.traces
             tr.append(torch.cat([env.L[:k], env.Ly[:k, None], env.O[:k].reshape(k, -1), env.Oy[:k], env.moc[:k, 0], (~first[:k]).float()[:, None]], -1).cpu().numpy())
-        obs, r, d, _ = env.step(act(obs))
+        obs, r, d, _ = env.step(hover_jitter(act(obs).clamp(-1, 1), env.Pz) if a.jitter else act(obs))
         i = env.last_info; new = i["done"] & ~first
         for key in res: res[key][new] = i[key][new].float()
         first |= i["done"]

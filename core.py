@@ -72,6 +72,11 @@ def rod_target(a, P, Pz, L, Ly, boxes, O, Oy, lim=0.45):
     return torch.cat([tgt - P, dz[:, None]], -1)
 
 
+def hover_jitter(a, Pz, scale=0.3):
+    """Training explores with noise; without it the rod can hover forever just short of clear table. Jitter only while lifted."""
+    return torch.where((Pz > 0.05)[:, None], a + scale * torch.randn_like(a), a).clamp(-1, 1)
+
+
 def make_actor(num_obs, device, ckpt=None):
     from rsl_rl.models import MLPModel
     from tensordict import TensorDict
