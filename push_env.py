@@ -30,7 +30,7 @@ def _xml():
 
 
 class PushEnv:
-    def __init__(self, num_envs, device="cuda:0", seed=0, level=0.0, fixed_level=False, max_steps=200, letters=None, noise=1.0):
+    def __init__(self, num_envs, device="cuda:0", seed=0, level=0.0, fixed_level=False, max_steps=130, letters=None, noise=1.0):
         self.num_envs, self.device, self.num_actions, self.max_episode_length = num_envs, device, 3, max_steps
         self.cfg = {"max_steps": max_steps}
         self.level, self.fixed_level = level, fixed_level
@@ -124,12 +124,12 @@ class PushEnv:
         O = far[None].repeat(n, 1, 1); Oy = torch.zeros(n, NOBS, device=D); placed = torch.zeros(n, NOBS, dtype=torch.bool, device=D)
         side = torch.where(U(n) < .5, 1., -1.)
         z = torch.zeros(n, device=D)
-        a = U(n) < .6; O[:, 0] = torch.where(a[:, None], torch.stack([side * G.PITCH, z], -1), O[:, 0]); placed[:, 0] = a
-        u = U(n); b, c = u < .25, (u >= .25) & (u < .6)
+        a = U(n) < .7; O[:, 0] = torch.where(a[:, None], torch.stack([side * G.PITCH, z], -1), O[:, 0]); placed[:, 0] = a
+        u = U(n); b, c = u < .35, (u >= .35) & (u < .65)
         O[:, 1] = torch.where(b[:, None], torch.stack([-side * G.PITCH, z], -1), O[:, 1])
         rowoff = torch.stack([torch.where(U(n) < .5, 1., -1.) * G.PITCH / 2, torch.where(U(n) < .5, 1., -1.) * G.ROW_PITCH], -1)
         O[:, 1] = torch.where(c[:, None], rowoff, O[:, 1]); placed[:, 1] = b | c
-        e, off, rs = (U(n) < .4) & ~c, torch.where(U(n) < .5, 0., .5) * G.PITCH, torch.where(U(n) < .5, 1., -1.) * G.ROW_PITCH      # part of the row above or below
+        e, off, rs = (U(n) < .55) & ~c, torch.where(U(n) < .5, 0., .5) * G.PITCH, torch.where(U(n) < .5, 1., -1.) * G.ROW_PITCH      # part of the row above or below
         O[:, 2] = torch.where(e[:, None], torch.stack([off, rs], -1), O[:, 2]); O[:, 3] = torch.where(e[:, None], torch.stack([off - G.PITCH, rs], -1), O[:, 3]); placed[:, 2] = placed[:, 3] = e
         O = O + placed[..., None] * (U(n, NOBS, 2) - .5) * 0.008; Oy = placed * (U(n, NOBS) - .5) * 0.14
         # letter start, clear of placed neighbours

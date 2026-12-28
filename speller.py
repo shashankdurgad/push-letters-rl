@@ -10,12 +10,14 @@ from scipy.optimize import linear_sum_assignment
 import glyphs as G
 from core import NOBS, Z_UP, V_UP, VZ, build_obs, hover_jitter, rod_target
 
-U_LIM, V_LO, V_HI = 0.68, -0.42, 0.25            # where a rod may go
+U_LIM, V_LO, V_HI = 0.68, -0.42, 0.30            # where a rod may go
 FENCE = np.array([[-0.60, -0.33], [0.60, 0.14]])  # letters are never pushed further out than this
 SEP = 0.22                                       # arms keep their rods at least this far apart sideways
 INNER, REACH, BASES = 0.20, 0.83, np.array([[-0.32, 0.42], [0.32, 0.42]])  # how far across, and how far out, an arm may go
 HOME = np.array([[-0.50, 0.12], [0.50, 0.12]])
 MAX_ROW, MAX_ROWS, MAX_TABLE = 9, 2, 20
+PATIENCE = 90                                    # control steps before trying something else; 90% of good pushes take under 65
+NEAREST = 0.17                                   # an arm cannot put its rod closer to its own base than this
 PLACED, LOST = (0.0055, math.radians(4.5)), (0.0085, math.radians(7))
 
 
@@ -226,7 +228,7 @@ class Speller:
                     self.fails[i] = 0; self.job[a] = j = None
                 elif pose[i, 0] * (-1 if a == 0 else 1) < -0.15: self.job[a] = j = None   # strayed to the other arm's side
                 elif not j["final"] and d < 0.025: self.subgoal(j, pose)
-                elif j["t"] > 160:
+                elif j["t"] > PATIENCE:
                     self.stats["timeouts"] += 1; j["tries"] += 1
                     o = [k for k in range(self.n) if k != i]; rd = rect_dist(pose[o, :2], pose[i, :2], pose[i, 2])
                     self.miss.append(dict(c=self.chars[i], arm=a, p=np.round(pose[i], 2).tolist(), at=np.round(rod[a], 3).tolist(), sub=np.round(j["sub"], 2).tolist(), final=j["final"], hand=j["hand"], d=round(1000 * d), dy=round(math.degrees(dy)), rod=round(1000 * float(np.linalg.norm(rod[a, :2] - pose[i, :2]))), z=round(1000 * rod[a, 2]),
@@ -272,7 +274,7 @@ class Speller:
         gy = T(j["gy"])[None]; bx, oh = self.boxes[i:i + 1], self.shape[i:i + 1]
         O, Oy = T(pose[k3, :2] - q)[None], T(pose[k3, 2])[None]
         present = (O.norm(dim=-1) < 0.45).float()
-        obs = build_obs(L, Ly, gy, bx, oh, P, Pz, O, Oy, present, T(np.vstack([j["ob0"], np.full((NOBS, 2), 5.0)])[k3] - q)[None], j["last"], T(min(j["t"] / 200, 0.7))[None])
+        obs = build_obs(L, Ly, gy, bx, oh, P, Pz, O, Oy, present, T(np.vstack([j["ob0"], np.full((NOBS, 2), 5.0)])[k3] - q)[None], j["last"], T(min(j["t"] / 130, 0.7))[None])
         with torch.inference_mode():
             a = hover_jitter(self.actor({"policy": obs}).clamp(-1, 1), Pz)
         # nothing has moved for 2.5 s: lift, step aside for a moment, come at it from somewhere else
@@ -293,7 +295,7 @@ class Speller:
         j["last"] = a.clone()
         n = r + d; lo, hi = (-U_LIM, INNER) if j["arm"] == 0 else (-INNER, U_LIM)
         q = np.array([np.clip(n[0], lo, hi), np.clip(n[1], V_LO, V_HI)]) - BASES[j["arm"]]
-        return np.r_[BASES[j["arm"]] + q * min(1, REACH / np.linalg.norm(q)), n[2]]
+        return np.r_[BASES[j["arm"]] + q * np.clip(1, NEAREST / np.linalg.norm(q), REACH / np.linalg.norm(q)), n[2]]
 
     @property
     def done(self):

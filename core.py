@@ -41,6 +41,13 @@ def obstacle_dist(p, O, Oy):
     return box_closest(p[:, None], O, HALF.to(p.device), Oy).norm(dim=-1).min(1).values
 
 
+def crowd(p, O, Oy, every=False):
+    """How tight it is: vectors from points p (N,k,2) to the nearest neighbouring block, or to every one."""
+    v = box_closest(p[:, :, None], O[:, None], HALF.to(p.device), Oy[:, None])
+    if not every: v = v.gather(2, v.norm(dim=-1).argmin(2)[..., None, None].expand(-1, -1, 1, 2))
+    return (v / 0.03 * (v.norm(dim=-1, keepdim=True) < 0.09)).reshape(len(p), -1)
+
+
 def build_obs(L, Ly, goal_yaw, boxes, shape, P, Pz, O, Oy, present, ob0, last_a, tfrac):
     # A letter that reads the same upside down is described as if it were the right way up, so there is only one case to learn.
     Ly, goal_yaw = wrap(Ly - goal_yaw), torch.zeros_like(goal_yaw)
@@ -58,7 +65,7 @@ def build_obs(L, Ly, goal_yaw, boxes, shape, P, Pz, O, Oy, present, ob0, last_a,
         ((kpw - P[:, None]) / 0.1).reshape(N, -1), ((kpg - kpw) / 0.05).reshape(N, -1), shape,
         ((O - P[:, None]).clamp(-.4, .4) / 0.1 * m).reshape(N, -1), ((O - L[:, None]).clamp(-.4, .4) / 0.1 * m).reshape(N, -1),
         torch.sin(2 * Oy) * present, torch.cos(2 * Oy) * present, present, ((O - ob0) / 0.02 * m).reshape(N, -1),
-        last_a, tfrac[:, None]], -1)
+        last_a, tfrac[:, None], crowd(kpw, O, Oy), crowd(P[:, None], O, Oy, every=True)], -1)
     return torch.nan_to_num(o).clamp(-10, 10)
 
 
@@ -66,10 +73,11 @@ def rod_target(a, P, Pz, L, Ly, boxes, O, Oy, lim=0.45):
     """Clamped action -> (dx, dy, dz) of the rod for this control step. The rod only comes down on clear table."""
     up = Pz > 0.0465
     tgt = (P + a[:, :2] * torch.where(up, V_UP, V_DOWN)[:, None]).clamp(-lim, lim)
-    clear = torch.minimum(letter_vec(tgt, L, Ly, boxes).norm(dim=-1), obstacle_dist(tgt, O, Oy)) > G.PUSHER_R + 0.002
+    clear = torch.minimum(letter_vec(P, L, Ly, boxes).norm(dim=-1), obstacle_dist(P, O, Oy)) > G.PUSHER_R + 0.002
     go_up = (a[:, 2] > 0) | (up & ~clear)
     dz = (torch.where(go_up, Z_UP, Z_DOWN) - Pz).clamp(-VZ, VZ)
-    return torch.cat([tgt - P, dz[:, None]], -1)
+    drop = up & (dz < 0)                                                       # come straight down: sliding while dropping can land on a block's edge and fling it
+    return torch.cat([torch.where(drop[:, None], torch.zeros_like(P), tgt - P), dz[:, None]], -1)
 
 
 def hover_jitter(a, Pz, scale=0.3):
