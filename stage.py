@@ -66,3 +66,26 @@ def cam_matrix(eye, tgt):
 
 def ops(pr):
     x = UsdGeom.Xformable(pr); x.ClearXformOpOrder(); x.SetResetXformStack(True); return x.AddTranslateOp(UsdGeom.XformOp.PrecisionDouble, "replay"), x.AddOrientOp(UsdGeom.XformOp.PrecisionFloat, "replay")
+
+
+def film(app, grab, frames, pose, view, save, far):
+    """Render a list of frames. The renderer works a few frames behind, and by different amounts for objects and camera, so measure both delays first and match them."""
+    small = lambda: grab()[::4, ::4].astype(np.float32); diff = lambda a, b: np.abs(a - b).mean()
+    def settle():
+        old = small()
+        for _ in range(60):
+            for _ in range(8): app.update()
+            new = small()
+            if diff(old, new) < .02: return new
+            old = new
+        raise RuntimeError("the picture never settled")
+    def delay(put):                                                          # the update at which the picture first matches the new, settled one
+        put(frames[0]); a = settle(); put(far); b = settle(); assert diff(a, b) > .3, "test frames look the same"; put(frames[0]); settle(); put(far)
+        for q in range(1, 25):
+            app.update()
+            if diff(small(), b) < .1 * diff(a, b): return q
+        raise RuntimeError("the picture never changed")
+    n = len(frames); pose(frames[0]); view(frames[0]); P = delay(pose); C = delay(view); print(f"DELAY objects {P} camera {C}", flush=True); assert P >= C
+    for m in range(n + P - 1):
+        pose(frames[min(m, n - 1)]); view(frames[min(max(m - (P - C), 0), n - 1)]); app.update()
+        if m >= P - 1: save(frames[m - (P - 1)], grab())

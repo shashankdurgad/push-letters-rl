@@ -7,7 +7,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 p = argparse.ArgumentParser(); p.add_argument("--run", required=True); p.add_argument("--env", type=int, default=0); p.add_argument("--out", default="renders/v1")
 p.add_argument("--width", type=int, default=1920); p.add_argument("--height", type=int, default=1080); p.add_argument("--fps", type=int, default=30); p.add_argument("--spp", type=int, default=16)
-p.add_argument("--stills", action="store_true"); p.add_argument("--timing", action="store_true"); p.add_argument("--limit", type=int, default=0, help="stop after this many frames"); p.add_argument("--shots", default=os.path.join(HERE, "shots.json")); a = p.parse_args()
+p.add_argument("--stills", action="store_true"); p.add_argument("--limit", type=int, default=0, help="stop after this many frames"); p.add_argument("--part", default="0/1", help="k/n: render only the k-th of n equal parts, to split the work over machines"); p.add_argument("--shots", default=os.path.join(HERE, "shots.json")); a = p.parse_args()
 a.run, a.out = os.path.join(HERE, a.run), os.path.join(HERE, a.out); os.makedirs(a.out + "/frames", exist_ok=True)
 from isaacsim import SimulationApp
 app = SimulationApp({"headless": True, "renderer": "PathTracing", "width": a.width, "height": a.height})
@@ -16,7 +16,7 @@ from PIL import Image
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
 from isaacsim.storage.native import get_assets_root_path
 import glyphs as G
-from stage import bind, cam_matrix, letter_mesh, light, material, new_stage, ops, prim_box, quality
+from stage import bind, cam_matrix, film, letter_mesh, light, material, new_stage, ops, prim_box, quality
 ROD = 0.24
 d = np.load(a.run); rec = d["rec"][:, a.env]; chars = str(d["chars"]); links = [str(x) for x in d["links"]]; org = d["origin"][a.env]; FPS_REC = int(d["fps"]); n = len(chars)
 rec = rec.copy(); rec[..., :3] -= org; T = len(rec)
@@ -30,7 +30,7 @@ LOOK = {c: (red, green, gold, white)[k % 4] for k, c in enumerate(G.LETTERS)}; L
 top, edge, steel, black, floor, wall = material("Top", (.085, .092, .105), .55), material("Edge", (.33, .19, .09), .45), material("Steel", (.82, .83, .85), .22, 1.), material("Black", (.02, .02, .022), .35), material("Floor", (.10, .10, .11), .35), material("Wall", (.055, .065, .085), .9)
 prim_box("/World/Table/Top", (.44, 0, -.012), (1.05, 1.62, .024), top); prim_box("/World/Table/Under", (.44, 0, -.045), (1.09, 1.66, .042), edge)
 for i, (x, y) in enumerate(((-.03, -.75), (-.03, .75), (.91, -.75), (.91, .75))): prim_box(f"/World/Table/Leg{i}", (x, y, -.42), (.06, .06, .72), edge)
-prim_box("/World/Floor", (0, 0, -.79), (14, 14, .02), floor); prim_box("/World/Wall", (-2.6, 0, 1.2), (.05, 14, 5), wall)
+prim_box("/World/Floor", (0, 0, -.79), (40, 40, .02), floor); prim_box("/World/Wall", (-2.6, 0, 1.2), (.05, 40, 5), wall)
 for s in (-1, 1): prim_box(f"/World/Mount{s+1}", (0, s * .32, -.004), (.2, .2, .012), steel)
 light("/World/L/Key", (1.6, -1.8, 2.3), (.4, 0, 0), 1.4, 1.0, 11000, (1., .93, .84)); light("/World/L/Fill", (1.4, 2.2, 1.8), (.4, 0, 0), 1.6, 1.2, 4500, (.80, .88, 1.)); light("/World/L/Rim", (-1.6, 0, 2.3), (.4, 0, .1), 2.4, .6, 6500, (1., .97, .92))
 D = UsdLux.DomeLight.Define(stage, "/World/L/Dome"); D.CreateIntensityAttr(170); D.CreateColorAttr(Gf.Vec3f(.8, .87, 1.))
@@ -70,15 +70,15 @@ pose(0); set_cam(SHOTS[0], 0)
 for _ in range(40): app.update()
 rep.orchestrator.step(delta_time=0.0, rt_subframes=1)                        # starts the capture pipeline; after this every app.update() delivers a frame
 val = lambda x: END + float(x[3:] or 0) if isinstance(x, str) else float(x)   # "end-20" = 20 s before the phrase is finished
-meta, k, t0 = [], 0, time.time(); total = sum(int(s["len"] * a.fps) for s in SHOTS)
+plan = []                                                                    # every frame of the film: number, shot, progress in the shot, time in the run
 for si, s in enumerate(SHOTS):
-    if a.limit and k >= a.limit: break
     N = int(s["len"] * a.fps); A, B = val(s["t"][0]), val(s["t"][1])
-    for i in ([N // 6, N * 5 // 6] if a.stills else range(N)):
-        u = i / max(N - 1, 1); ts = A + (B - A) * u; pose(ts * FPS_REC); set_cam(s, u); t1 = time.time()
-        for _ in range(4 if a.stills or i == 0 else 1): app.update()              # the picture trails the scene slightly, so repeat at cuts
-        if a.timing: print(f"FRAME {k} {time.time()-t1:.2f}s", flush=True)
-        Image.fromarray(np.array(rgb.get_data(), copy=True)[..., :3]).save(f"{a.out}/frames/{'s%d_%d' % (si, i) if a.stills else '%05d' % k}.png"); meta.append(dict(shot=si, t=ts, speed=(B - A) / s["len"])); k += 1
-        if a.limit and k >= a.limit: break
-        if k % 30 == 0: print(f"RENDER {k}/{total} {(time.time()-t0)/k:.2f} s/frame", flush=True)
-json.dump(dict(fps=a.fps, end=END, frames=meta), open(a.out + "/meta.json", "w")); print("RENDER done", flush=True); app.close()
+    for i in range(N): u = i / max(N - 1, 1); plan.append(dict(n=len(plan), shot=si, i=i, u=u, t=A + (B - A) * u, speed=(B - A) / s["len"], still=i in (N // 6, N * 5 // 6)))
+json.dump(dict(fps=a.fps, end=END, frames=[{k: f[k] for k in ("shot", "t", "speed")} for f in plan]), open(a.out + "/meta.json", "w"))
+part, parts = map(int, a.part.split("/")); todo = [f for f in plan if f["still"]] if a.stills else plan[len(plan) * part // parts:len(plan) * (part + 1) // parts]; todo = todo[:a.limit or None]; t0 = time.time(); done = 0
+def save(f, im):
+    global done
+    Image.fromarray(im).save(f"{a.out}/frames/" + (f"s{f['shot']}_{f['i']}.png" if a.stills else f"{f['n']:05d}.png")); done += 1
+    if done % 30 == 0: print(f"RENDER {done}/{len(todo)} {(time.time()-t0)/done:.2f} s/frame", flush=True)
+film(app, lambda: np.array(rgb.get_data(), copy=True)[..., :3], todo, lambda f: pose(f["t"] * FPS_REC), lambda f: set_cam(SHOTS[f["shot"]], f["u"]), save, max(plan, key=lambda f: abs(f["t"] - todo[0]["t"])))
+print("RENDER done", flush=True); app.close()
