@@ -51,7 +51,7 @@ def frames():
             if im.size != (W, H): im = im.resize((W, H), Image.LANCZOS)
             if cam and c.get("cam_from", 0) <= t < c.get("cam_to", 1e9):
                 v = cam.at(meta[idx(i)]["t"]); im.paste(Image.new("RGB", (648, 368), (235, 238, 245)), (W - 648 - 50, 50)); im.paste(v, (W - 644 - 50, 54)); D = ImageDraw.Draw(im); D.text((W - 644 - 50 + 12, 54 + 332), "What the robot sees", font=font(18), fill=(255, 255, 255))
-            if c.get("speed") and meta and meta[idx(i)]["speed"] > 1.3: D = ImageDraw.Draw(im); D.text((90, 60), f"{meta[idx(i)]['speed']:.0f}x speed", font=font(34), fill=(255, 255, 255))
+            if c.get("speed") and meta and meta[idx(i)]["speed"] > 1.3: D = ImageDraw.Draw(im); D.text((90, 60), f"{meta[idx(i)]['speed']:.{0 if meta[idx(i)]['speed'] > 3 else 1}f}x speed", font=font(34), fill=(255, 255, 255))
             for q in c.get("captions", []): im = caption(im, q[2], fade(t, q[0], q[1]), q[3] if len(q) > 3 else None)
             k = min(1, (i + 1) / 8, (n - i) / 8) if c.get("dip", True) else 1
             yield im if k >= 1 else Image.eval(im, lambda x: int(x * k))
@@ -60,5 +60,6 @@ def frames():
 import shutil
 ff = shutil.which("ffmpeg") or __import__("imageio_ffmpeg").get_ffmpeg_exe()
 P = subprocess.Popen([ff, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p", "-movflags", "+faststart", sys.argv[2]], stdin=subprocess.PIPE)
-for im in frames(): P.stdin.write(np.asarray(im).tobytes())
+rng = np.random.default_rng(0); grain = [rng.normal(0, 1.3, (H, W, 1)).astype(np.float32) for _ in range(7)]    # a little grain hides colour banding on the dark table
+for k, im in enumerate(frames()): P.stdin.write(np.clip(np.asarray(im, np.float32) + grain[k % 7] + .5, 0, 255).astype(np.uint8).tobytes())
 P.stdin.close(); P.wait(); print("wrote", sys.argv[2])

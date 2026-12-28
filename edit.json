@@ -2,60 +2,56 @@
  "fps": 30,
  "clips": [
   {
-   "frames": "renders/draft1",
-   "src_fps": 10,
+   "frames": "renders/main",
    "start": 0,
-   "len": 4.4,
-   "speed": true,
+   "len": 4.5,
    "captions": [
     [
      0.5,
-     4.2,
+     4.3,
      "13 jumbled letters. Two robot arms.",
      "The goal: push them into HAPPY HOLIDAYS"
     ]
    ]
   },
   {
-   "frames": "renders/worlds_before",
+   "frames": "renders/w2_before",
    "start": 0,
-   "len": 3.9,
+   "len": 4,
    "captions": [
     [
      0.3,
-     3.7,
+     3.8,
      "Before training: random moves",
      "Each tile is a practice world: push the letter onto its outline"
     ]
    ]
   },
   {
-   "frames": "renders/worlds_after",
+   "frames": "renders/w2_after",
    "start": 0,
-   "len": 7.9,
+   "len": 8,
    "captions": [
     [
      0.3,
      4.0,
-     "After training on two GB10s",
-     "Green = letter placed"
+     "After 4.8 hours of training on two GB10s",
+     "A tile turns green when its letter is in place"
     ],
     [
      4.2,
-     7.7,
+     7.8,
      "16,640 practice worlds at once",
      "One policy for all 26 letters, learned by trial and error"
     ]
    ]
   },
   {
-   "frames": "renders/draft1",
-   "src_fps": 10,
+   "frames": "renders/main",
    "start": 4.5,
    "len": 7,
-   "speed": true,
-   "cam": "runs/film2",
-   "env": 4,
+   "cam": "runs/film3",
+   "env": 6,
    "captions": [
     [
      0.4,
@@ -66,38 +62,62 @@
    ]
   },
   {
-   "frames": "renders/draft1",
-   "src_fps": 10,
+   "frames": "renders/main",
    "start": 11.5,
    "len": 17,
    "speed": true,
-   "cam": "runs/film2",
-   "env": 4,
+   "cam": "runs/film3",
+   "env": 6,
    "captions": [
     [
      0.5,
      6,
-     "Planning picks which letter goes where"
+     "A simple planner picks which letter goes where"
     ],
     [
      7,
      13,
-     "The arms hand letters across the middle"
+     "The arms take turns so they never collide"
     ]
    ]
   },
   {
-   "frames": "renders/draft1",
-   "src_fps": 10,
+   "frames": "renders/main",
    "start": 28.5,
    "len": 6,
    "speed": true
   },
   {
-   "frames": "renders/draft1",
-   "src_fps": 10,
+   "frames": "renders/main",
    "start": 34.5,
-   "len": 4.9
+   "len": 5
+  },
+  {
+   "frames": "renders/second",
+   "start": 0,
+   "len": 10,
+   "speed": true,
+   "cam": "runs/local3",
+   "env": 0,
+   "captions": [
+    [
+     0.4,
+     5,
+     "Any phrase works, with no retraining",
+     "Up to two rows of nine letters"
+    ],
+    [
+     5.3,
+     9.6,
+     "Q and X are spares",
+     "It leaves them out of the text"
+    ]
+   ]
+  },
+  {
+   "frames": "renders/second",
+   "start": 10,
+   "len": 3.5
   },
   {
    "card": [
