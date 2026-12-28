@@ -1,6 +1,6 @@
 """Batched letter-pushing environment (MuJoCo Warp) for rsl_rl.
 
-One world = one letter to place + 3 other blocks (already-placed neighbours / clutter) + one cylindrical pusher.
+One world = one letter to place + 5 other blocks (already-placed neighbours / clutter) + one cylindrical pusher.
 Coordinates are goal-centred: the letter's slot is the origin, upright. Control 10 Hz.
 Action: (vx, vy, lift). The pusher may lift over blocks, and can only come down on clear table.
 """
@@ -38,7 +38,7 @@ class PushEnv:
         torch.manual_seed(seed)
         N, D = num_envs, device
         m = mujoco.MjModel.from_xml_string(_xml()); d = mujoco.MjData(m); mujoco.mj_forward(m, d)
-        self.m, self.d = mjw.put_model(m), mjw.put_data(m, d, nworld=N, nconmax=70, njmax=280)
+        self.m, self.d = mjw.put_model(m), mjw.put_data(m, d, nworld=N, nconmax=90, njmax=360)
         pool = letters or G.LETTERS
         self.lid = torch.tensor([G.LETTERS.index(pool[i % len(pool)]) for i in range(N)], device=D)
         L = self.lid.cpu().numpy()
@@ -129,6 +129,9 @@ class PushEnv:
         O[:, 1] = torch.where(b[:, None], torch.stack([-side * G.PITCH, z], -1), O[:, 1])
         rowoff = torch.stack([torch.where(U(n) < .5, 1., -1.) * G.PITCH / 2, torch.where(U(n) < .5, 1., -1.) * G.ROW_PITCH], -1)
         O[:, 1] = torch.where(c[:, None], rowoff, O[:, 1]); placed[:, 1] = b | c
+        e, off, rs = (U(n) < .4) & ~c, torch.where(U(n) < .5, 0., .5) * G.PITCH, torch.where(U(n) < .5, 1., -1.) * G.ROW_PITCH      # part of the row above or below
+        O[:, 2] = torch.where(e[:, None], torch.stack([off, rs], -1), O[:, 2]); O[:, 3] = torch.where(e[:, None], torch.stack([off - G.PITCH, rs], -1), O[:, 3]); placed[:, 2] = placed[:, 3] = e
+        O = O + placed[..., None] * (U(n, NOBS, 2) - .5) * 0.008; Oy = placed * (U(n, NOBS) - .5) * 0.14
         # letter start, clear of placed neighbours
         lev = self.level
         dist = U(n, K) * (0.04 + 0.26 * lev); th = U(n, K) * 2 * math.pi
@@ -140,7 +143,7 @@ class PushEnv:
         Ly = (2 * U(n) - 1) * math.pi * (0.1 + 0.9 * lev)
         # clutter, clear of everything
         for k in range(NOBS):
-            want = ~placed[:, k] & (U(n) < 0.7)
+            want = ~placed[:, k] & (U(n) < 0.6)
             r = 0.10 + 0.25 * U(n, K); t = U(n, K) * 2 * math.pi
             cd = torch.stack([r * t.cos(), r * t.sin()], -1)
             others = torch.cat([O, L[:, None], torch.zeros(n, 1, 2, device=D)], 1)
@@ -149,6 +152,7 @@ class PushEnv:
             ok = dd.min(-1).values > 0.092
             pk = (ok.float() + 1e-3 * U(n, K)).argmax(1); good = want & ok[ar, pk]
             O[:, k] = torch.where(good[:, None], cd[ar, pk], O[:, k]); Oy[:, k] = torch.where(good, U(n) * 2 * math.pi, Oy[:, k])
+        mix = U(n, NOBS).argsort(1); O, Oy = O.gather(1, mix[..., None].expand(-1, -1, 2)), Oy.gather(1, mix)                       # no slot of the input means anything special
         self.ob0[ids] = O; self.present[ids] = (O[..., 0] < 0.9).float()
         sym = self.sym[ids]
         self.goal_yaw[ids] = torch.where(sym & (Ly.abs() > math.pi / 2), torch.full_like(Ly, math.pi), torch.zeros_like(Ly))

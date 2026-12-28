@@ -50,6 +50,11 @@ def layout(lines):
     return "".join(chars), np.array(slots)
 
 
+def spare_reach(p, k):
+    """how much further out from the block at p arm k could still put its rod (it needs to get behind the block)"""
+    return REACH - np.linalg.norm(np.asarray(p) - BASES[k], axis=-1)
+
+
 def jumble(n, slots, rng, tries=4000):
     """Random poses all over the table, outside the word area."""
     lo, hi = slots.min(0) - [0.075, 0.085], slots.max(0) + [0.075, 0.085]
@@ -57,7 +62,7 @@ def jumble(n, slots, rng, tries=4000):
         P = []
         for _ in range(tries):
             p = np.array([rng.uniform(-0.58, 0.58), rng.uniform(-0.30, 0.11)])
-            if (lo < p).all() and (p < hi).all():
+            if (lo < p).all() and (p < hi).all() or spare_reach(p, int(p[0] > 0)) < 0.06:
                 continue
             if all(np.linalg.norm(p - q) > 0.095 for q in P):
                 P.append(p)
@@ -90,7 +95,7 @@ class Grid:
         return (int(np.clip(round((p[0] - self.u[0]) / self.RES), 0, len(self.u) - 1)), int(np.clip(round((p[1] - self.v[0]) / self.RES), 0, len(self.v) - 1)))
 
     def path(self, pose, skip, goal, a):
-        C, s, g = self.cost(pose, skip) + 25 * np.clip((-0.09 - self.pts[..., 0] * (-1 if a == 0 else 1)) / 0.03, 0, 1), self.idx(pose[skip]), self.idx(goal)
+        C, s, g = self.cost(pose, skip) + 25 * np.clip((-0.09 - self.pts[..., 0] * (-1 if a == 0 else 1)) / 0.03, 0, 1) + 25 * np.clip((0.06 - spare_reach(self.pts, a)) / 0.02, 0, 1), self.idx(pose[skip]), self.idx(goal)
         D = np.full(C.shape, np.inf); D[g] = 0; prev = {}; H = [(0, g)]
         while H:
             d, n = heapq.heappop(H)
@@ -173,13 +178,13 @@ class Speller:
         _, i, hand = best
         if self.slot_of[i] < 0:                                           # a spare in the way: to the nearest clear spot outside the word
             C = self.grid.cost(pose, i); P = self.grid.pts; far = np.min([rect_dist(P, q, 0.0) for q in self.slots], 0)
-            ok = (far > 0.065) & (C < 1.5) & (P[..., 0] * sg > 0) & (abs(P[..., 0]) < .56) & (P[..., 1] > -.30) & (P[..., 1] < .12)
+            ok = (far > 0.065) & (C < 1.5) & (P[..., 0] * sg > 0) & (abs(P[..., 0]) < .56) & (P[..., 1] > -.30) & (P[..., 1] < .12) & (spare_reach(P, a) > .065)
             if not ok.any(): return None
             K = np.argwhere(ok); s = P[tuple(K[np.linalg.norm(P[ok] - pose[i, :2], axis=-1).argmin()])].copy(); hand = True
         else: s = self.slots[self.slot_of[i]].copy()
         if self.slot_of[i] >= 0 and hand:                                                          # a clear spot on the other side of the middle
             C = self.grid.cost(pose, i); P = self.grid.pts
-            ok = (P[..., 0] * -sg > 0.055) & (P[..., 0] * -sg < 0.12) & (C < 1.5) & ((P[..., 1] < self.slots[:, 1].min() - 0.09) | (P[..., 1] > 0.09))
+            ok = (P[..., 0] * -sg > 0.055) & (P[..., 0] * -sg < 0.12) & (C < 1.5) & (spare_reach(P, a) > .065) & (spare_reach(P, 1 - a) > .065) & ((P[..., 1] < self.slots[:, 1].min() - 0.09) | ((P[..., 1] > 0.085) & (P[..., 1] < 0.13)))
             if ok.any():
                 K = np.argwhere(ok); k = K[np.linalg.norm(P[ok] - pose[i, :2], axis=-1).argmin()]; s = P[tuple(k)].copy()
             else:
@@ -224,7 +229,7 @@ class Speller:
                 elif j["t"] > 160:
                     self.stats["timeouts"] += 1; j["tries"] += 1
                     o = [k for k in range(self.n) if k != i]; rd = rect_dist(pose[o, :2], pose[i, :2], pose[i, 2])
-                    self.miss.append(dict(c=self.chars[i], final=j["final"], hand=j["hand"], d=round(1000 * d), dy=round(math.degrees(dy)), rod=round(1000 * float(np.linalg.norm(rod[a, :2] - pose[i, :2]))), z=round(1000 * rod[a, 2]),
+                    self.miss.append(dict(c=self.chars[i], arm=a, p=np.round(pose[i], 2).tolist(), at=np.round(rod[a], 3).tolist(), sub=np.round(j["sub"], 2).tolist(), final=j["final"], hand=j["hand"], d=round(1000 * d), dy=round(math.degrees(dy)), rod=round(1000 * float(np.linalg.norm(rod[a, :2] - pose[i, :2]))), z=round(1000 * rod[a, 2]),
                                           near=[round(1000 * float(x)) for x in np.sort(rect_dist(pose[i, :2][None], pose[o, :2], pose[o, 2]))[:3]], gnear=[round(1000 * float(x)) for x in np.sort(rect_dist(j["sub"][None], pose[o, :2], pose[o, 2]))[:2]], wait=j.get("wait", 0)))
                     if j["tries"] > 1: self.fails[i] += 1; self.job[a] = j = None
                     else: self.subgoal(j, pose)
@@ -257,7 +262,9 @@ class Speller:
 
     def push(self, j, pose, r):
         i, q = j["i"], j["sub"]; T = lambda x: torch.as_tensor(np.asarray(x), dtype=torch.float)
-        oth = np.array([k for k in range(self.n) if k != i])
+        oth = np.array([k for k in range(self.n) if k != i]); real = pose                     # short words: pad with blocks that are not there
+        if len(oth) < NOBS:
+            pad = NOBS - len(oth); oth = np.r_[oth, np.arange(self.n, self.n + pad)].astype(int); pose = np.vstack([pose, np.full((pad, 3), 5.0)])
         rel = pose[oth, :2]
         near = np.minimum(np.minimum(np.linalg.norm(rel - pose[i, :2], axis=1), np.linalg.norm(rel - q, axis=1)), np.linalg.norm(rel - r[:2], axis=1))
         k3 = oth[np.argsort(near)[:NOBS]]
@@ -265,7 +272,7 @@ class Speller:
         gy = T(j["gy"])[None]; bx, oh = self.boxes[i:i + 1], self.shape[i:i + 1]
         O, Oy = T(pose[k3, :2] - q)[None], T(pose[k3, 2])[None]
         present = (O.norm(dim=-1) < 0.45).float()
-        obs = build_obs(L, Ly, gy, bx, oh, P, Pz, O, Oy, present, T(j["ob0"][k3] - q)[None], j["last"], T(min(j["t"] / 200, 0.7))[None])
+        obs = build_obs(L, Ly, gy, bx, oh, P, Pz, O, Oy, present, T(np.vstack([j["ob0"], np.full((NOBS, 2), 5.0)])[k3] - q)[None], j["last"], T(min(j["t"] / 200, 0.7))[None])
         with torch.inference_mode():
             a = hover_jitter(self.actor({"policy": obs}).clamp(-1, 1), Pz)
         # nothing has moved for 2.5 s: lift, step aside for a moment, come at it from somewhere else
@@ -278,8 +285,11 @@ class Speller:
             j["burst"] -= 1; a = j["dir"].clone()
         d = rod_target(a, P, Pz, L, Ly, bx, T(pose[oth, :2] - q)[None], T(pose[oth, 2])[None], lim=2.0)[0].numpy()
         if r[2] < 0.045:
-            for ax in (0, 1):
-                if (pose[i, ax] > FENCE[1, ax] and d[ax] > 0) or (pose[i, ax] < FENCE[0, ax] and d[ax] < 0): d[:2] = 0; d[2] = VZ
+            touch = rect_dist(real[:, :2], real[i, :2], real[i, 2]); step = d[:2].copy()
+            for k in range(self.n):                                       # about to push a block, or the one it leans on, out of reach
+                if k != i and rect_dist(r[:2], real[k, :2], real[k, 2]) > 0.012 and touch[k] > 0.040: continue
+                p, a_ = real[k, :2], j["arm"]
+                if (spare_reach(p, a_) < 0.05 and step @ (p - BASES[a_]) > 0) or any((p[x] > FENCE[1, x] and step[x] > 0) or (p[x] < FENCE[0, x] and step[x] < 0) for x in (0, 1)): d[:2] = 0; d[2] = VZ
         j["last"] = a.clone()
         n = r + d; lo, hi = (-U_LIM, INNER) if j["arm"] == 0 else (-INNER, U_LIM)
         q = np.array([np.clip(n[0], lo, hi), np.clip(n[1], V_LO, V_HI)]) - BASES[j["arm"]]

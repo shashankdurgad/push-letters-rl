@@ -6,7 +6,7 @@ import math
 import torch
 import glyphs as G
 
-NOBS = 3
+NOBS = 5                                         # how many neighbouring blocks the policy sees
 SUB, DT = 10, 0.01                               # physics sub-steps per 10 Hz control step
 Z_DOWN, Z_UP, PH = 0.025, 0.066, 0.020           # rod centre heights, rod half length
 V_DOWN, V_UP, VZ = 0.015, 0.030, 0.021           # metres per control step
