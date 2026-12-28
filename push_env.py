@@ -10,11 +10,7 @@ import mujoco, mujoco_warp as mjw, torch, warp as wp
 from tensordict import TensorDict
 import glyphs as G
 
-NOBS = 3
-SUB, DT = 10, 0.01
-Z_DOWN, Z_UP, PH = 0.025, 0.066, 0.020          # pusher centre heights, half length
-V_DOWN, V_UP, VZ = 0.015, 0.030, 0.021          # metres per control step
-KP = torch.tensor([(sx * G.CELL_W / 2, sy * G.CELL_H / 2) for sx in (-1, 0, 1) for sy in (-1, 0, 1) if sx or sy])
+from core import NOBS, SUB, DT, Z_DOWN, Z_UP, PH, KP, rot, wrap, box_closest, letter_vec, build_obs, rod_target
 
 
 @wp.kernel
@@ -31,21 +27,6 @@ def _xml():
 <body name="letter" pos="0 0 {G.THICK/2}"><freejoint/>{lb}</body>{ob}
 <body name="pusher" mocap="true" pos="-0.1 0 {Z_UP}"><geom type="cylinder" size="{G.PUSHER_R} {PH}" friction="0.4 0.005 0.0001"/></body>
 </worldbody></mujoco>'''
-
-
-def rot(v, a):
-    c, s = torch.cos(a), torch.sin(a)
-    return torch.stack([c * v[..., 0] - s * v[..., 1], s * v[..., 0] + c * v[..., 1]], -1)
-
-
-def wrap(a):
-    return (a + math.pi) % (2 * math.pi) - math.pi
-
-
-def box_closest(p, c, h, a):
-    """Vector from point p to the nearest point of box(centre c, half h, yaw a); zero when inside."""
-    q = rot(p - c, -a)
-    return rot(torch.minimum(torch.maximum(q, -h), h) - q, a)
 
 
 class PushEnv:
@@ -112,7 +93,6 @@ class PushEnv:
         self.phi = torch.zeros(N, device=D); self.reach = torch.zeros(N, device=D); self.obd = torch.zeros(N, device=D)
         self.succ_ema = torch.full((len(G.LETTERS),), 0.0, device=D)
         self.stat = {k: torch.zeros(len(G.LETTERS), device=D) for k in ("n", "ok", "clean")}
-        self.eval_noise = 0.0
         self.reset_idx(torch.ones(N, dtype=torch.bool, device=D))
         self._state()
         self._potentials(init=torch.ones(N, dtype=torch.bool, device=D))
@@ -126,19 +106,8 @@ class PushEnv:
         self.err_yaw = wrap(self.Ly - self.goal_yaw)
         self.kpw = rot(self.kp[None], self.Ly[:, None]) + self.L[:, None]
         self.kpg = rot(self.kp[None], self.goal_yaw[:, None])
-        v = self.letter_vec(self.P)
+        v = letter_vec(self.P, self.L, self.Ly, self.boxes)
         self.near, self.sdf = v, v.norm(dim=-1)
-
-    def letter_vec(self, p):
-        """vector from p to nearest point on the letter."""
-        c = rot(self.boxes[..., :2], self.Ly[:, None]) + self.L[:, None]
-        v = box_closest(p[:, None], c, self.boxes[..., 2:4], self.boxes[..., 4] + self.Ly[:, None])
-        i = v.norm(dim=-1).argmin(1)
-        return v[torch.arange(len(v), device=v.device), i]
-
-    def obst_dist(self, p):
-        h = torch.tensor([G.CELL_W / 2, G.CELL_H / 2], device=self.device)
-        return box_closest(p[:, None], self.O, h, self.Oy).norm(dim=-1).min(1).values
 
     # ---- reset -------------------------------------------------------------------------------------------
     def reset_idx(self, mask):
@@ -204,37 +173,13 @@ class PushEnv:
     # ---- api ---------------------------------------------------------------------------------------------
     def get_observations(self):
         self._state()
-        N = self.num_envs
-        nz = self.eval_noise
-        rel = self.P - self.L
-        up = (self.Pz > 0.045).float()
-        o = torch.cat([
-            self.L / 0.1, torch.sin(self.err_yaw)[:, None], torch.cos(self.err_yaw)[:, None], self.err_yaw[:, None] * 3,
-            (self.L / 0.01).clamp(-3, 3),
-            rel / 0.1, rot(rel, -self.Ly) / 0.05, ((self.Pz - Z_DOWN) / (Z_UP - Z_DOWN))[:, None], up[:, None],
-            self.near / 0.05, (self.sdf / 0.05)[:, None],
-            ((self.kpw - self.P[:, None]) / 0.1).reshape(N, -1), ((self.kpg - self.kpw) / 0.05).reshape(N, -1),
-            self.onehot,
-            ((self.O - self.P[:, None]).clamp(-.4, .4) / 0.1 * self.present[..., None]).reshape(N, -1),
-            ((self.O - self.L[:, None]).clamp(-.4, .4) / 0.1 * self.present[..., None]).reshape(N, -1),
-            (torch.sin(2 * self.Oy) * self.present), (torch.cos(2 * self.Oy) * self.present), self.present,
-            ((self.O - self.ob0) / 0.02 * self.present[..., None]).reshape(N, -1),
-            self.last_a, (self.episode_length_buf / self.max_episode_length)[:, None],
-        ], -1)
-        return TensorDict({"policy": torch.nan_to_num(o).clamp(-10, 10)}, batch_size=[N])
+        o = build_obs(self.L, self.Ly, self.goal_yaw, self.boxes, self.onehot, self.P, self.Pz, self.O, self.Oy, self.present, self.ob0,
+                      self.last_a, self.episode_length_buf / self.max_episode_length)
+        return TensorDict({"policy": o}, batch_size=[self.num_envs])
 
     def step(self, a):
         a = a.clamp(-1, 1)
-        up = self.Pz > 0.0465
-        want_up = a[:, 2] > 0
-        lim = torch.where(up, V_UP, V_DOWN)
-        dxy = a[:, :2] * lim[:, None]
-        tgt = (self.P + dxy).clamp(-0.45, 0.45)
-        clear = torch.minimum(self.letter_vec(tgt).norm(dim=-1), self.obst_dist(tgt)) > G.PUSHER_R + 0.002
-        go_up = want_up | (up & ~clear)
-        tz = torch.where(go_up, torch.full_like(self.Pz, Z_UP), torch.full_like(self.Pz, Z_DOWN))
-        dz = (tz - self.Pz).clamp(-VZ, VZ)
-        self.dT[:] = torch.cat([tgt - self.P, dz[:, None]], -1) / SUB
+        self.dT[:] = rod_target(a, self.P, self.Pz, self.L, self.Ly, self.boxes, self.O, self.Oy) / SUB
         wp.capture_launch(self.graph)
         self.last_a = a.clone(); self.episode_length_buf += 1
         self._state()
