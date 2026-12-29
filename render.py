@@ -15,8 +15,11 @@ import omni.replicator.core as rep
 from PIL import Image
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
 from isaacsim.storage.native import get_assets_root_path
+import shapely
+from shapely.geometry import Polygon
+from shapely.ops import unary_union
 import glyphs as G
-from stage import bind, cam_matrix, film, letter_mesh, light, material, new_stage, ops, prim_box, quality
+from stage import bind, cam_matrix, film, letter_mesh, light, material, mesh, new_stage, ops, prim_box, quality
 ROD = 0.24
 d = np.load(a.run); rec = d["rec"][:, a.env]; chars = str(d["chars"]); links = [str(x) for x in d["links"]]; org = d["origin"][a.env]; FPS_REC = int(d["fps"]); n = len(chars)
 rec = rec.copy(); rec[..., :3] -= org; T = len(rec)
@@ -25,15 +28,42 @@ stage = new_stage()
 
 
 # ---- set ------------------------------------------------------------------------------------------------
-red, green, gold, white = material("Red", (.62, .025, .035), .42, coat=.25), material("Green", (.015, .23, .085), .42, coat=.25), material("Gold", (.85, .52, .06), .40, coat=.25), material("Ivory", (.86, .82, .72), .42, coat=.2)
+red, green, gold, white = material("Red", (.66, .012, .022), .22, coat=.8), material("Green", (.006, .25, .075), .22, coat=.8), material("Gold", (.90, .50, .03), .22, coat=.8), material("Ivory", (.88, .85, .78), .25, coat=.6)
 LOOK = {c: (red, green, gold, white)[k % 4] for k, c in enumerate(G.LETTERS)}; LOOK.update(H=red, A=green, P=gold, Y=red, O=gold, L=green, I=white, D=red, S=green)
-top, edge, steel, black, floor, wall = material("Top", (.085, .092, .105), .55), material("Edge", (.33, .19, .09), .45), material("Steel", (.82, .83, .85), .22, 1.), material("Black", (.02, .02, .022), .35), material("Floor", (.10, .10, .11), .35), material("Wall", (.055, .065, .085), .9)
-prim_box("/World/Table/Top", (.44, 0, -.012), (1.05, 1.62, .024), top); prim_box("/World/Table/Under", (.44, 0, -.045), (1.09, 1.66, .042), edge)
+top, edge, steel, black, floor, wall = material("Top", (.020, .024, .032), .30), material("Edge", (.012, .013, .016), .3), material("Steel", (.86, .87, .89), .32, 1.), material("Black", (.02, .02, .022), .35), material("Floor", (.012, .014, .018), .16), material("Wall", (.012, .016, .026), .7)
+strip, tube, amber = material("Strip", (0, 0, 0), .5, emit=(.004, .22, .95)), material("Tube", (0, 0, 0), .5, emit=(.006, .30, 1.35)), material("Amber", (0, 0, 0), .5, emit=(1.5, .52, .10))
+prim_box("/World/Table/Top", (.44, 0, -.012), (1.05, 1.62, .024), top); prim_box("/World/Table/Under", (.44, 0, -.052), (1.03, 1.60, .036), edge)
+for i, (c, s_) in enumerate((((.44, .803, -.030), (1.03, .006, .006)), ((.44, -.803, -.030), (1.03, .006, .006)), ((.958, 0, -.030), (.006, 1.61, .006)), ((-.078, 0, -.030), (.006, 1.61, .006)))): prim_box(f"/World/Table/Glow{i}", c, s_, strip)
 for i, (x, y) in enumerate(((-.03, -.75), (-.03, .75), (.91, -.75), (.91, .75))): prim_box(f"/World/Table/Leg{i}", (x, y, -.42), (.06, .06, .72), edge)
-prim_box("/World/Floor", (0, 0, -.79), (40, 40, .02), floor); prim_box("/World/Wall", (-2.6, 0, 1.2), (.05, 40, 5), wall)
+prim_box("/World/Floor", (0, 0, -.79), (40, 40, .02), floor); prim_box("/World/Wall", (-3.2, 0, 1.2), (.05, 40, 6), wall)
+for i, (y, m, h) in enumerate(((-2.7, tube, 2.6), (-1.75, tube, 1.9), (-1.05, amber, 1.2), (1.05, amber, 1.2), (1.75, tube, 1.9), (2.7, tube, 2.6))): prim_box(f"/World/Tubes/T{i}", (-3.05, y, -.75 + h / 2), (.03, .03, h), m)
 for s in (-1, 1): prim_box(f"/World/Mount{s+1}", (0, s * .32, -.004), (.2, .2, .012), steel)
-light("/World/L/Key", (1.6, -1.8, 2.3), (.4, 0, 0), 1.4, 1.0, 11000, (1., .93, .84)); light("/World/L/Fill", (1.4, 2.2, 1.8), (.4, 0, 0), 1.6, 1.2, 4500, (.80, .88, 1.)); light("/World/L/Rim", (-1.6, 0, 2.3), (.4, 0, .1), 2.4, .6, 6500, (1., .97, .92))
-D = UsdLux.DomeLight.Define(stage, "/World/L/Dome"); D.CreateIntensityAttr(170); D.CreateColorAttr(Gf.Vec3f(.8, .87, 1.))
+light("/World/L/Key", (1.25, -1.7, 1.9), (.45, 0, 0), 1.0, .8, 17000, (1., .91, .80)); light("/World/L/Fill", (1.6, 2.0, 1.5), (.4, 0, 0), 1.4, 1.0, 4200, (.60, .78, 1.))
+for s in (-1, 1): light(f"/World/L/Rim{s+1}", (-1.1, s * 1.7, 1.6), (.4, 0, .1), 1.2, .6, 6000, (.40, .68, 1.))
+light("/World/L/Desk", (.62, -.30, .62), (0, 0, .02), .5, .10, 9000, (.88, .94, 1.))
+D = UsdLux.DomeLight.Define(stage, "/World/L/Dome"); D.CreateIntensityAttr(55); D.CreateColorAttr(Gf.Vec3f(.6, .78, 1.))
+
+
+def gb10(path, x, y, z=0., s=.150, h=.0505):
+    """a plain model of the little computer the policy was trained on: a dark box with a honeycomb front, true to size"""
+    case, comb, glow = material("Case", (.050, .051, .057), .32, .25), material("Comb", (.17, .175, .19), .32, .45), material("Glow", (0, 0, 0), .5, emit=(.002, .085, .33)); foot = .004; b = .0022
+    sq = shapely.geometry.box(-s / 2, -s / 2, s / 2, s / 2).buffer(-.004).buffer(.004, quad_segs=6); ring = np.array(sq.exterior.coords)[:-1][::-1] if not sq.exterior.is_ccw else np.array(sq.exterior.coords)[:-1]; V, Fc, k = [], [], len(ring)
+    for zz, f in ((foot, 1 - 2 * b / s), (foot + b, 1), (h - b, 1), (h, 1 - 2 * b / s)): V += [(x + q[0] * f - .0102, y + q[1] * f, z + zz) for q in ring]
+    for L in range(3): Fc += [[L * k + i, L * k + (i + 1) % k, (L + 1) * k + (i + 1) % k, (L + 1) * k + i] for i in range(k)]
+    Fc += [list(range(3 * k, 4 * k)), list(range(k))[::-1]]; mesh(path + "/Case", V, Fc, case); prim_box(path + "/Foot", (x, y, z + foot / 2), (s * .8, s * .8, foot), black)
+    fx, w2, z0, z1 = x + s / 2 - .010, s / 2 - .0028, z + foot + .0026, z + h - .0026; prim_box(path + "/Back", (fx + .0004, y, (z0 + z1) / 2), (.0006, 2 * w2 - .005, z1 - z0 - .005), glow)
+    plate = shapely.geometry.box(-w2, z0, w2, z1); p, holes = .0068, []; r = p / math.sqrt(3) * .86                 # hexagons in rows, one pitch apart
+    for j in range(-1, 12):
+        for i in range(-14, 15):
+            u, v = (i + .5 * (j % 2)) * p, z0 + .0036 + j * p * .866; holes.append(Polygon([(u + r * math.sin(a), v + r * math.cos(a)) for a in np.arange(6) * math.pi / 3]))
+    inner = shapely.geometry.box(-w2 + .0016, z0 + .0016, w2 - .0016, z1 - .0016); g = plate.difference(unary_union(holes).intersection(inner)); g = max(g.geoms, key=lambda q: q.area) if g.geom_type != "Polygon" else g; V, Fc = [], []; d0, d1 = fx + .001, fx + .0106
+    for t in shapely.constrained_delaunay_triangles(g).geoms:
+        c = list(t.exterior.coords)[:3]; c = c if t.exterior.is_ccw else c[::-1]; m = len(V); V += [(d1, y + q[0], q[1]) for q in c]; Fc.append([m, m + 1, m + 2])
+    for ring in [g.exterior, *g.interiors]:
+        q = np.array(ring.coords)
+        for a_, b_ in zip(q[:-1], q[1:]): m = len(V); V += [(d0, y + a_[0], a_[1]), (d0, y + b_[0], b_[1]), (d1, y + b_[0], b_[1]), (d1, y + a_[0], a_[1])]; Fc.append([m, m + 1, m + 2, m + 3])
+    mesh(path + "/Front", V, Fc, comb)
+for k, y in enumerate((-.092, .092)): gb10(f"/World/GB10_{k}", -.005, y)
 
 # ---- actors ---------------------------------------------------------------------------------------------
 actors = []
@@ -61,10 +91,10 @@ def pose(f):
 # ---- camera and shots -----------------------------------------------------------------------------------
 cam = UsdGeom.Camera.Define(stage, "/World/Cam"); cam.CreateHorizontalApertureAttr(36.); cam.CreateVerticalApertureAttr(36. * a.height / a.width); cam.CreateClippingRangeAttr(Gf.Vec2f(.02, 50)); cam_op = UsdGeom.Xformable(cam).AddTransformOp()
 fin = int(d["fin"][a.env]); END = (fin if fin > 0 else T // 6) / 10.0
-SHOTS = json.load(open(a.shots)); ease = lambda u: u * u * (3 - 2 * u)
-def set_cam(s, u):
-    e = ease(u); mix = lambda x, y: np.array(x) * (1 - e) + np.array(y) * e; eye, look = mix(s["eye"][0], s["eye"][-1]), mix(s["look"][0], s["look"][-1]); cam_op.Set(cam_matrix(eye, look))
-    cam.GetFocalLengthAttr().Set(float(s.get("focal", 35))); cam.GetFocusDistanceAttr().Set(float(np.linalg.norm(eye - look))); cam.GetFStopAttr().Set(float(s.get("fstop", 0)) * 100)
+SHOTS = json.load(open(os.path.join(HERE, a.shots))); ease = lambda u: u * u * (3 - 2 * u)
+def set_cam(s, u):                                                             # steady moves, so a cut never lands on a camera standing still
+    e = ease(u) if s.get("ease") else u; mix = lambda x, y: np.array(x) * (1 - e) + np.array(y) * e; eye, look = mix(s["eye"][0], s["eye"][-1]), mix(s["look"][0], s["look"][-1]); cam_op.Set(cam_matrix(eye, look))
+    cam.GetFocalLengthAttr().Set(float(s.get("focal", 35))); cam.GetFocusDistanceAttr().Set(float(np.linalg.norm(eye - (np.array(s["focus"]) if "focus" in s else look)))); cam.GetFStopAttr().Set(float(s.get("fstop", 0)) * 100)
 quality(a.spp); rep.orchestrator.set_capture_on_play(False); rp = rep.create.render_product("/World/Cam", (a.width, a.height)); rgb = rep.AnnotatorRegistry.get_annotator("rgb"); rgb.attach(rp)
 pose(0); set_cam(SHOTS[0], 0)
 for _ in range(40): app.update()

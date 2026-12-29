@@ -31,6 +31,20 @@ So expect roughly 1 long phrase in 20 to fail, usually because a letter slid out
 **Training:** 4.8 hours for the push policy, about 1.1 billion steps. The first 1.1 hours ran on one GB10 (8,320 worlds) and the rest on two
 (16,640 worlds, about 87,000 steps per second in total). In the hardest practice setting the final policy places about 90% of letters, and 83% without disturbing a neighbour;
 the planner retries the rest.
+
+The same hardest setting, tried with the policy as it was at four points of its training:
+
+| Hours trained | Letters placed |
+|---|---|
+| 0 | 0% |
+| 0.5 | 11% |
+| 1.1 | 83% |
+| 4.8 | 90% |
+
+![All 16,640 practice worlds; a tile lights up when its letter lands](media/training_worlds.jpg)
+
+Part of the jump between 0.5 and 1.1 hours comes from changes to the practice worlds and to what the policy sees, not only from more training.
+
 The letter finder is typically 0.2 mm off and misses about 1% of letters per picture; tracking over time covers the gaps.
 
 Everything here is simulation. Nothing has been tried on real arms.
@@ -91,11 +105,15 @@ python vision.py runs/img0.npz                                          # train 
 - `desk_sim.py`, `phrases.sh`, `random_phrases.py`, `draw.py`: arm-free simulator, benchmarks, and top-down drawings of its runs
 - `vision.py`, `tracker.py`, `make_images.py`: the letter finder, its tracking, and its training pictures
 - `scene.py`, `robots.py`, `isaac_spell.py`: the Isaac Sim table with both arms
-- `render.py`, `render_worlds.py`, `film_training.py`, `stage.py`, `cut.py`, `edit.json`, `shots*.json`: the video
+- `film_training.py`: replays the policy from any point of its training in 16,640 worlds, or measures how good it was
+- `render.py`, `render_worlds.py`, `stage.py`, `shots*.json`, `wall.json`: the path-traced shots
+- `cut.py`, `edit.json`, `soundtrack.py`: titles, grade, sound and the final cut
 - `reach.py`: which table positions an arm can reach with an upright push-rod
 - `run.sh`, `desk.sh`, `iso.sh`: launchers; they expect this folder next to an Isaac Lab 3.0 checkout with its `.venv`
 
 ## Credit
+
+The video's music was generated on the same machines with [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) (MIT). The two computers in the scene are a simple model made for this project.
 
 The idea comes from [push-alphabet](https://github.com/ehehee/push-alphabet), where a hand-coded planner does the pushing.
 This project shares no code with it.

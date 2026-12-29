@@ -1,130 +1,177 @@
 {
  "fps": 30,
+ "fade_in": true,
  "clips": [
   {
    "frames": "renders/main",
    "start": 0,
-   "len": 4.5,
-   "captions": [
-    [
-     0.5,
-     4.3,
-     "13 jumbled letters. Two robot arms.",
-     "The goal: push them into HAPPY HOLIDAYS"
-    ]
-   ]
-  },
-  {
-   "frames": "renders/w2_before",
-   "start": 0,
    "len": 4,
-   "captions": [
+   "titles": [
     [
-     0.3,
-     3.8,
-     "Before training: random moves",
-     "Each tile is a practice world: push the letter onto its outline"
+     0.35,
+     3.95,
+     "Can a desktop teach robots to spell?",
+     "Two robot arms. 13 jumbled letters."
     ]
-   ]
-  },
-  {
-   "frames": "renders/w2_after",
-   "start": 0,
-   "len": 8,
-   "captions": [
-    [
-     0.3,
-     4.0,
-     "After training on two GB10s",
-     "A tile turns green when its letter is in place"
-    ],
-    [
-     4.2,
-     7.8,
-     "16,640 practice worlds at once",
-     "One policy for all 26 letters, learned by trial and error"
-    ]
-   ]
-  },
-  {
-   "frames": "renders/main",
-   "start": 4.5,
-   "len": 7,
-   "cam": "runs/film3",
-   "env": 6,
-   "captions": [
-    [
-     0.4,
-     6.6,
-     "It works from two cameras alone",
-     "A small vision model finds every letter; the learned policy does the pushing"
-    ]
-   ]
-  },
-  {
-   "frames": "renders/main",
-   "start": 11.5,
-   "len": 17,
-   "speed": true,
-   "cam": "runs/film3",
-   "env": 6,
-   "captions": [
-    [
-     0.5,
-     6,
-     "A simple planner picks which letter goes where"
-    ],
-    [
-     7,
-     13,
-     "The arms give way to each other in the middle"
-    ]
-   ]
-  },
-  {
-   "frames": "renders/main",
-   "start": 28.5,
-   "len": 6,
+   ],
    "speed": true
   },
   {
    "frames": "renders/main",
-   "start": 34.5,
-   "len": 5
+   "start": 4,
+   "len": 4,
+   "hits": [
+    0
+   ],
+   "titles": [
+    [
+     0.25,
+     3.95,
+     "2 × Dell Pro Max with GB10",
+     "Every bit of training ran on these, locally",
+     "The hardware"
+    ]
+   ]
+  },
+  {
+   "frames": "renders/wall",
+   "start": 0,
+   "len": 16,
+   "hits": [
+    0,
+    3,
+    6,
+    10
+   ],
+   "stages": [
+    {
+     "hours": 0,
+     "placed": 0,
+     "note": "Untrained: random moves"
+    },
+    {
+     "hours": 0.5,
+     "placed": 0.11,
+     "note": "Starting to push letters onto their outlines"
+    },
+    {
+     "hours": 1.1,
+     "placed": 0.83,
+     "note": "A tile lights up when its letter lands"
+    },
+    {
+     "hours": 4.8,
+     "placed": 0.9,
+     "note": "16,640 practice worlds, all running at once"
+    }
+   ],
+   "speed": true
+  },
+  {
+   "frames": "renders/main",
+   "start": 8,
+   "len": 4,
+   "hits": [
+    0
+   ],
+   "speed": true,
+   "tag": true,
+   "cam": "runs/film3",
+   "env": 6,
+   "titles": [
+    [
+     0.25,
+     3.95,
+     "It works from two cameras",
+     "One model finds the letters, another does the pushing"
+    ]
+   ]
+  },
+  {
+   "frames": "renders/main",
+   "start": 12,
+   "len": 8,
+   "hits": [
+    0
+   ],
+   "speed": true,
+   "tag": true,
+   "cam": "runs/film3",
+   "env": 6,
+   "cam_from": -1,
+   "titles": [
+    [
+     0.3,
+     5,
+     "One policy for all 26 letters",
+     "Learned by trial and error"
+    ]
+   ]
+  },
+  {
+   "frames": "renders/main",
+   "start": 20,
+   "len": 4,
+   "speed": true,
+   "tag": true
+  },
+  {
+   "frames": "renders/main",
+   "start": 24,
+   "len": 4,
+   "hits": [
+    0
+   ],
+   "tag": true
   },
   {
    "frames": "renders/second",
    "start": 0,
-   "len": 10,
+   "len": 8,
+   "hits": [
+    0
+   ],
    "speed": true,
-   "cam": "runs/local3",
-   "env": 0,
-   "captions": [
+   "tag": true,
+   "titles": [
     [
-     0.4,
-     5,
-     "Any phrase works, with no retraining",
-     "Up to two rows of nine letters"
-    ],
-    [
-     5.3,
-     9.6,
-     "Q and X are spares",
-     "It leaves them out of the text"
+     0.25,
+     6.5,
+     "New phrase, no retraining",
+     "It leaves out the spare Q and X"
     ]
    ]
   },
   {
    "frames": "renders/second",
-   "start": 10,
-   "len": 3.5
+   "start": 8,
+   "len": 4,
+   "hits": [
+    0
+   ],
+   "tag": true
   },
   {
-   "card": [
-    "Trained entirely on two NVIDIA GB10s",
-    "4.8 hours of training  |  Isaac Sim  |  MuJoCo Warp  |  PPO"
+   "frames": "renders/second",
+   "start": 12,
+   "len": 5,
+   "card": "2 × Dell Pro Max with GB10",
+   "stats": [
+    [
+     "4.8 hours",
+     "of training"
+    ],
+    [
+     "16,640",
+     "worlds at once"
+    ],
+    [
+     "1.1 billion",
+     "practice steps"
+    ]
    ],
-   "len": 3.5
+   "link": "github.com/shashankdurgad/push-letters-rl",
+   "small": "Figures are for the push policy. Simulated in NVIDIA Isaac Sim and MuJoCo Warp."
   }
  ]
 }
