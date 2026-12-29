@@ -113,7 +113,7 @@ python vision.py runs/img0.npz                                          # train 
 
 ## Credit
 
-The video's music was generated on the same machines with [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) (MIT). The two computers in the scene are a simple model made for this project.
+The video's music was generated on the same machines with [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) (MIT). The two computers in the scene are a simple model made for this project. The Dell logo is a trademark of Dell Inc.; its artwork is not part of this repository, and the scene renders without it.
 
 The idea comes from [push-alphabet](https://github.com/ehehee/push-alphabet), where a hand-coded planner does the pushing.
 This project shares no code with it.

@@ -15,7 +15,7 @@ import omni.replicator.core as rep
 from PIL import Image
 from pxr import Gf, Usd, UsdGeom, UsdLux, UsdPhysics
 from isaacsim.storage.native import get_assets_root_path
-import shapely
+import shapely, shapely.affinity
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 import glyphs as G
@@ -63,6 +63,18 @@ def gb10(path, x, y, z=0., s=.150, h=.0505):
         q = np.array(ring.coords)
         for a_, b_ in zip(q[:-1], q[1:]): m = len(V); V += [(d0, y + a_[0], a_[1]), (d0, y + b_[0], b_[1]), (d1, y + b_[0], b_[1]), (d1, y + a_[0], a_[1])]; Fc.append([m, m + 1, m + 2, m + 3])
     mesh(path + "/Front", V, Fc, comb)
+    f = os.path.join(HERE, "data/badge.json")                                     # optional raised lettering in the middle of the front: polygons one unit wide, not part of this repository
+    if os.path.exists(f):
+        satin = material("Satin", (.90, .91, .93), .34, .15, emit=(.045, .049, .056)); w, zc = .0282, (z0 + z1) / 2; V, Fc = [], []
+        base = unary_union([Polygon(q[0], q[1:]) for q in json.load(open(f))]); base = shapely.affinity.scale(base, w, w, origin=(0, 0))
+        for shp, a0, a1 in ((base, d1 - .002, d1 + .0009), (base.buffer(-.00022, join_style="mitre"), d1 + .0009, d1 + .0013)):       # a small step stands in for a bevel
+            for g in getattr(shp, "geoms", [shp]):
+                for t in shapely.constrained_delaunay_triangles(g).geoms:
+                    c = list(t.exterior.coords)[:3]; c = c if t.exterior.is_ccw else c[::-1]; m = len(V); V += [(a1, y + q[0], zc + q[1]) for q in c]; Fc.append([m, m + 1, m + 2])
+                for ring in [g.exterior, *g.interiors]:
+                    q = np.array(ring.coords)
+                    for a_, b_ in zip(q[:-1], q[1:]): m = len(V); V += [(a0, y + a_[0], zc + a_[1]), (a0, y + b_[0], zc + b_[1]), (a1, y + b_[0], zc + b_[1]), (a1, y + a_[0], zc + a_[1])]; Fc.append([m, m + 1, m + 2, m + 3])
+        mesh(path + "/Badge", V, Fc, satin)
 for k, y in enumerate((-.092, .092)): gb10(f"/World/GB10_{k}", -.005, y)
 
 # ---- actors ---------------------------------------------------------------------------------------------
