@@ -1,7 +1,7 @@
 # Push letters with RL
 
 Two UR5e arms push jumbled letter blocks across a table until they spell a phrase you choose.
-The pushing skill is learned with reinforcement learning, trained locally on NVIDIA GB10 (DGX Spark class) machines.
+The pushing skill is learned with reinforcement learning, trained locally on two **Dell Pro Max with GB10** desktops.
 
 ![HAPPY HOLIDAYS spelled by the two arms](media/happy_holidays.jpg)
 
@@ -55,6 +55,21 @@ and its collision boxes, not its name. It trains in thousands of parallel
 other blocks it must not disturb. Letters start at any rotation, and the difficulty rises as the policy improves.
 A letter counts as placed within 5 mm and 4 degrees of its slot, and as *clean* if no other block moved more than 6 mm.
 
+## Trained models
+
+Both are in [`models/`](models) and on [Hugging Face](https://huggingface.co/shashankdurgad/push-letters-rl).
+
+| File | What it is | Size |
+|---|---|---|
+| `push_policy.pt` | the push policy (476,000 weights) and the critic it trained with | 3.8 MB |
+| `letter_finder.pt` | the letter finder (3.7 million weights) | 14.8 MB |
+
+```
+./desk.sh models/push_policy.pt --text "HELLO WORLD" --seeds 0:24       # spell it in the light simulator, on the CPU
+./iso.sh isaac_spell.py --ckpt models/push_policy.pt --vision models/letter_finder.pt --text "HELLO WORLD" --spare QX --device cpu --viz none
+./run.sh more --envs 8320 --init models/push_policy.pt --level 1        # keep training from it
+```
+
 ## Run it
 
 ```
@@ -84,3 +99,7 @@ python vision.py runs/img0.npz                                          # train 
 
 The idea comes from [push-alphabet](https://github.com/ehehee/push-alphabet), where a hand-coded planner does the pushing.
 This project shares no code with it.
+
+## Licence
+
+Code and trained models: [MIT](LICENSE).
